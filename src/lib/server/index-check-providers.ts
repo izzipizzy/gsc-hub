@@ -132,7 +132,49 @@ async function readResponse(response: Response): Promise<string> {
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   return Buffer.concat(chunks).toString('utf8');
 }
-export async function checkIndexUrl(credentials: IndexCheckCredentials, url: string, signal?: AbortSignal): Promise<IndexCheckOutcome> {
+/** Extra asks after an XML River "not found" before it is believed. */
+export const XMLRIVER_CONFIRMATIONS = 2;
+/** Cap on requests per URL, counting transient channel/network answers inside confirmation. */
+const XMLRIVER_MAX_REQUESTS = 6;
+
+/**
+ * XML River's "not found" (error 15) is not stable: the same URL flips between found and
+ * not found on back-to-back requests (measured on prod data, Nov 2026: 4 of 10 indexed URLs
+ * answered 15 on the first ask). A found document is hard evidence; a 15 is only a hint.
+ * So a negative is re-asked up to XMLRIVER_CONFIRMATIONS times and any hit wins. Errors are
+ * not billed by XML River, so confirmations cost nothing — only the final hit is paid.
+ */
+async function checkXmlRiver(credentials: IndexCheckCredentials, url: string, signal?: AbortSignal,
+  pauseMs = 3000): Promise<IndexCheckOutcome> {
+  let negatives = 0;
+  for (let request = 1; ; request++) {
+    let outcome: IndexCheckOutcome;
+    try {
+      outcome = await requestIndexUrl(credentials, url, signal);
+    } catch (e) {
+      // The first answer keeps the old contract (the job retries it). Inside confirmation a
+      // busy channel (110/111) or a network blip (500) is waited out, since a negative is
+      // already in hand; a timed block (115, Retry-After) goes back to the job, which pauses.
+      const transient = e instanceof IndexProviderError && negatives > 0 && !e.retryAfterMs &&
+        (e.code === 'rate_limit' || e.message.includes('(код 500)'));
+      if (!transient) throw e;
+      if (request >= XMLRIVER_MAX_REQUESTS) return { status: 'not_found' };
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      continue;
+    }
+    if (outcome.status === 'found') return outcome;
+    negatives++;
+    if (negatives > XMLRIVER_CONFIRMATIONS || request >= XMLRIVER_MAX_REQUESTS) return outcome;
+  }
+}
+
+export async function checkIndexUrl(credentials: IndexCheckCredentials, url: string, signal?: AbortSignal,
+  pauseMs?: number): Promise<IndexCheckOutcome> {
+  if (credentials.provider === 'xmlriver') return checkXmlRiver(credentials, url, signal, pauseMs);
+  return requestIndexUrl(credentials, url, signal);
+}
+
+async function requestIndexUrl(credentials: IndexCheckCredentials, url: string, signal?: AbortSignal): Promise<IndexCheckOutcome> {
   const signals = [AbortSignal.timeout(65_000), ...(signal ? [signal] : [])];
   const options: RequestInit = { signal: AbortSignal.any(signals), redirect: 'error' };
   let endpoint: string;

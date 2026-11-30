@@ -11,6 +11,7 @@ import { siteToHost, getBingWithin } from '$lib/server/bing';
 import { requireAdmin } from '$lib/server/guard';
 import { matchesSiteDomain } from '$lib/utils/site';
 import { paginate, parsePage } from '$lib/utils/paging';
+import { accountOptions, siteFilterContext } from '$lib/server/site-filters';
 
 const SORT_FIELDS = ['clicks', 'impressions', 'ctr', 'position', 'site', 'account', 'date'] as const;
 type SortField = (typeof SORT_FIELDS)[number];
@@ -84,6 +85,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   ]);
   const hidden = new Set(listHiddenSites(db()));
   const keyOf = (s: { accountId: string; siteUrl: string }) => `${s.accountId}|${s.siteUrl}`;
+  const filters = siteFilterContext(db(), url);
 
   // Totals and the per-account split are over every non-hidden site, as before:
   // the search narrows the table, not the portfolio figures.
@@ -94,6 +96,9 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   const siteDates = listSiteDates(db());
   for (const slot of slots) {
     const s = slot.site;
+    // Account and group pick the portfolio the figures describe; the search only
+    // narrows the table.
+    if (!filters.matches(s)) continue;
     const isHidden = hidden.has(keyOf(s));
     const summary = summaryOf(slot, days);
     if (isHidden) hiddenCount++;
@@ -123,6 +128,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     return {
       ...s,
       hidden: hidden.has(keyOf(s)),
+      siteGroups: filters.groupsOf(s.siteUrl),
       hasIndexNow: indexNowHosts.has(host),
       bing: bing.traffic.get(host) ?? null
     };
@@ -145,7 +151,10 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     days,
     sort,
     dir,
-    q
+    q,
+    filter: filters.filter,
+    groups: filters.groups,
+    accounts: accountOptions(slots.map((s) => s.site))
   };
 };
 

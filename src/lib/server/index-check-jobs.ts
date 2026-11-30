@@ -24,7 +24,7 @@ export class IndexCheckJobs {
   private drafts = new Map<string, StoredDraft>();
   private runs = new Map<string, StoredRun>();
   private active = new Map<IndexCheckProvider, string>();
-  constructor(private check: Check = checkIndexUrl, private paceMs = 1000, private now = Date.now, private requestTimeoutMs = 70_000) {}
+  constructor(private check: Check = checkIndexUrl, private paceMs = 1000, private now = Date.now, private requestTimeoutMs = 240_000) {} // XML River may re-ask a negative several times per URL
   private prune() {
     const cutoff = this.now() - RETENTION;
     for (const [id, d] of this.drafts) if (d.draft.createdAt < cutoff) this.drafts.delete(id);

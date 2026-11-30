@@ -635,10 +635,10 @@
                 {#if analyticsLoading}<p class="loading">{t('Загрузка…')}</p>
                 {:else if strikingRows.length}
                   <table class="app-table">
-                    <thead><tr><th>{t('Запрос')}</th><th class="num">{t('Поз.')}</th><th class="num">{t('Показы')}</th></tr></thead>
+                    <thead><tr><th>{t('Запрос')}</th><th class="num">{t('Поз.')}</th><th class="num">{t('Показы')}</th><th class="num">{t('Клики')}</th></tr></thead>
                     <tbody>
                       {#each strikingRows.slice(0, 6) as r (r.query + r.page)}
-                        <tr><td><span class="pii">{r.query}</span></td><td class="num app-num">{pos(r.position)}</td><td class="num app-num pii">{fmt(r.impressions)}</td></tr>
+                        <tr><td><span class="pii">{r.query}</span></td><td class="num app-num">{pos(r.position)}</td><td class="num app-num pii">{fmt(r.impressions)}</td><td class="num app-num pii">{fmt(r.clicks)}</td></tr>
                       {/each}
                     </tbody>
                   </table>
@@ -650,10 +650,10 @@
                 {#if analyticsLoading}<p class="loading">{t('Загрузка…')}</p>
                 {:else if analytics?.ctr?.opportunities?.length}
                   <table class="app-table">
-                    <thead><tr><th>{t('Запрос')}</th><th class="num">{t('Поз.')}</th><th class="num">CTR</th><th class="num">{t('Бенчмарк')}</th></tr></thead>
+                    <thead><tr><th>{t('Запрос')}</th><th class="num">{t('Поз.')}</th><th class="num">{t('Клики')}</th><th class="num">CTR</th><th class="num">{t('Бенчмарк')}</th></tr></thead>
                     <tbody>
                       {#each analytics.ctr.opportunities.slice(0, 6) as o (o.query + o.page)}
-                        <tr><td><span class="pii">{o.query}</span></td><td class="num app-num">{pos(o.position)}</td><td class="num app-num text-dn">{pct(o.ctr)}</td><td class="num app-num text-ink-3">{pct(o.benchmark)}</td></tr>
+                        <tr><td><span class="pii">{o.query}</span></td><td class="num app-num">{pos(o.position)}</td><td class="num app-num pii">{fmt(o.clicks)}</td><td class="num app-num text-dn">{pct(o.ctr)}</td><td class="num app-num text-ink-3">{pct(o.benchmark)}</td></tr>
                       {/each}
                     </tbody>
                   </table>
@@ -903,7 +903,7 @@
                   <div class="bg-pane">
                     <div class="pane-head">{t('CTR по позициям')}</div>
                     <table class="app-table">
-                      <thead><tr><th>{t('Поз.')}</th><th class="num">{t('Ваш CTR')}</th><th class="num">{t('Бенчмарк')}</th><th class="num">{t('Показы')}</th></tr></thead>
+                      <thead><tr><th>{t('Поз.')}</th><th class="num">{t('Ваш CTR')}</th><th class="num">{t('Бенчмарк')}</th><th class="num">{t('Показы')}</th><th class="num">{t('Клики')}</th></tr></thead>
                       <tbody>
                         {#each analytics.ctr.buckets as b (b.position)}
                           <tr>
@@ -911,6 +911,7 @@
                             <td class="num app-num {b.yourCtr < b.benchmark ? 'text-dn' : 'text-up'}">{pct(b.yourCtr)}</td>
                             <td class="num app-num text-ink-3">{pct(b.benchmark)}</td>
                             <td class="num app-num pii text-ink-3">{fmt(b.impressions)}</td>
+                            <td class="num app-num pii">{fmt(b.clicks)}</td>
                           </tr>
                         {/each}
                       </tbody>
@@ -923,7 +924,7 @@
                     {:else}
                       <div class="overflow-x-auto">
                         <table class="app-table">
-                          <thead><tr><th>{t('Запрос')}</th><th>{t('Страница')}</th><th class="num">{t('Поз.')}</th><th class="num">{t('Показы')}</th><th class="num">CTR</th><th class="num">{t('Бенчмарк')}</th></tr></thead>
+                          <thead><tr><th>{t('Запрос')}</th><th>{t('Страница')}</th><th class="num">{t('Поз.')}</th><th class="num">{t('Показы')}</th><th class="num">{t('Клики')}</th><th class="num">CTR</th><th class="num">{t('Бенчмарк')}</th></tr></thead>
                           <tbody>
                             {#each analytics.ctr.opportunities as o (o.query + o.page)}
                               <tr>
@@ -931,6 +932,7 @@
                                 <td class="max-w-xs truncate text-ink-3"><span class="pii">{shortUrl(o.page)}</span></td>
                                 <td class="num app-num">{pos(o.position)}</td>
                                 <td class="num app-num pii">{fmt(o.impressions)}</td>
+                                <td class="num app-num pii">{fmt(o.clicks)}</td>
                                 <td class="num app-num text-dn">{pct(o.ctr)}</td>
                                 <td class="num app-num text-ink-3">{pct(o.benchmark)}</td>
                               </tr>

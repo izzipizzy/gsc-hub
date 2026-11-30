@@ -10,6 +10,7 @@ import { portfolio, breakdownOf, totalsBetween } from '$lib/server/portfolio';
 import { listHiddenSites } from '$lib/server/hidden';
 import { requireAdmin } from '$lib/server/guard';
 import { listSiteEvents, hostOfSite, toChartEvents } from '$lib/server/site-events';
+import { accountOptions, siteFilterContext } from '$lib/server/site-filters';
 
 const ALLOWED_COLS = [2, 4, 6] as const;
 type AllowedCols = (typeof ALLOWED_COLS)[number];
@@ -53,11 +54,12 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   const hidden = new Set(listHiddenSites(db()));
   const favs = parseFavs(cookies.get(FAVS_COOKIE));
   const { startDate, endDate } = completedDayRange(days);
+  const filters = siteFilterContext(db(), url);
 
   // Sorting needs every site's totals; the rows behind the sparklines are
   // built for the hundred cards on the page only.
   const rows = slots
-    .filter((s) => matchesSiteDomain(s.site.siteUrl, q))
+    .filter((s) => matchesSiteDomain(s.site.siteUrl, q) && filters.matches(s.site))
     .map((slot) => {
       const key = `${slot.site.accountId}|${slot.site.siteUrl}`;
       const group: CardGroup = hidden.has(key) ? 'hidden' : favs.has(key) ? 'fav' : 'rest';
@@ -104,6 +106,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     return {
       ...e,
       group,
+      siteGroups: filters.groupsOf(e.siteUrl),
       events: toChartEvents(eventsByHost.get(hostOfSite(e.siteUrl)) ?? [], e.current.map((r) => r.date))
     };
   });
@@ -123,6 +126,9 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     sort,
     dir,
     q,
+    filter: filters.filter,
+    groups: filters.groups,
+    accounts: accountOptions(slots.map((s) => s.site)),
     comparable
   };
 };

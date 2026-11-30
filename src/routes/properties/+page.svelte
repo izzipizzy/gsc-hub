@@ -2,6 +2,8 @@
   import PeriodPicker from '$lib/components/PeriodPicker.svelte';
   import { t, tx, plural, fmtNum, fmtPct, fmtDec, fmtDay, getLocale } from '$lib/i18n/index.svelte';
   import SiteSearch from '$lib/components/SiteSearch.svelte';
+  import SiteFilters from '$lib/components/SiteFilters.svelte';
+  import SiteGroupMenu from '$lib/components/SiteGroupMenu.svelte';
   import Pager from '$lib/components/Pager.svelte';
   import SnapshotStatus from '$lib/components/SnapshotStatus.svelte';
   import { page } from '$app/state';
@@ -179,7 +181,11 @@
 
   const searchQuery = $derived(data.q);
   // Search and the hidden toggle ride along on every period/sort link.
-  const searchParam = $derived(`${data.q ? `&q=${encodeURIComponent(data.q)}` : ''}${data.showHidden ? '&hidden=1' : ''}`);
+  const searchParam = $derived(
+    `${data.q ? `&q=${encodeURIComponent(data.q)}` : ''}${data.showHidden ? '&hidden=1' : ''}` +
+      `${data.filter.account ? `&account=${encodeURIComponent(data.filter.account)}` : ''}${data.filter.group ? `&group=${data.filter.group}` : ''}`
+  );
+  const groupNames = $derived(new Map(data.groups.map((g) => [g.id, g.name])));
   function showHiddenHref(on: boolean): string {
     const url = new URL(page.url);
     if (on) url.searchParams.set('hidden', '1');
@@ -1083,7 +1089,10 @@
         <div class="stat"><span class="stat-label">{t('Клики')}</span><span class="stat-value">{fmtNum(totals.clicks)}</span></div>
       </div>
 
-      <div class="border-b border-line px-3 py-2"><SiteSearch /></div>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-2">
+        <SiteSearch />
+        <SiteFilters accounts={data.accounts} groups={data.groups} filter={data.filter} />
+      </div>
 
       {#if perAccount.length > 1}
         <div class="grid gap-px border-b border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
@@ -1196,9 +1205,11 @@
                         aria-label={t('Открыть Bing Webmaster')}
                         onclick={(e) => e.stopPropagation()}
                       ><img src={bingIcon} alt="Bing" class="h-3.5 w-auto" /></a>
+                      <span class="print:hidden"><SiteGroupMenu siteUrl={s.siteUrl} groups={data.groups} memberOf={s.siteGroups} /></span>
                     </div>
                     <div class="pii truncate pl-[18px] text-[11px] text-ink-3">
                       {s.accountLabel ?? s.accountEmail}{#if s.accountLabel}<span class="text-ink-4"> ({s.accountEmail})</span>{/if}
+                      {#each s.siteGroups as gid (gid)}{#if groupNames.has(gid)}<span class="badge badge-muted ml-1 px-1 py-0 text-[10px]">{groupNames.get(gid)}</span>{/if}{/each}
                     </div>
                   </td>
                   {#if s.summary !== null}

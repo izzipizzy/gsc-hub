@@ -5,6 +5,47 @@ All notable changes to this project are documented here. Format loosely follows
 
 Русская версия — [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## [0.13.0] - 2026-11-30
+
+### How to update / Как обновиться
+
+Back up SQLite, then:
+
+```bash
+git pull --ff-only
+docker compose up -d --build
+```
+
+The new tables for site groups are created automatically on start. Nothing to
+configure.
+
+### Added
+
+- **Site groups.** Put sites into your own groups and filter Dashboard and
+  Sites by group. Every site has a folder button (on its dashboard card and
+  next to its name on Sites): tick groups to add the site, untick to remove
+  it, or type a name to create a group and add the site in one go. **Groups…**
+  next to the filter renames and deletes groups; deleting a group leaves the
+  sites alone. A site can be in several groups, and membership is by host, so
+  `sc-domain:x.com` and `https://www.x.com/` are one site in any account.
+- **Account filter** on Dashboard and Sites: show only one Google account's
+  sites.
+- Both filters run on the server and live in the URL (`?account=`,
+  `?group=`), so paging, sorting and counts cover the whole portfolio and a
+  filtered view can be bookmarked. On Sites the totals and the per-account
+  split follow the filter.
+- **Clicks column** in the site page's Overview tables (top striking queries,
+  CTR below benchmark) and in both CTR Benchmark tables.
+
+### Fixed
+
+- **XML River index checks reported indexed pages as not found.** XML River's
+  "no results" answer (code 15) flips between requests for the same indexed
+  URL: a run on one site came back 0 of 68 found. A negative answer is now
+  re-asked up to two more times and any hit wins. XML River does not bill
+  error answers, so this costs nothing extra; the time limit for checking one
+  URL went from 70 to 240 seconds.
+
 ## [0.12.0] - 2026-11-25
 
 ### How to update / Как обновиться

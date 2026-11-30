@@ -154,6 +154,22 @@ CREATE TABLE IF NOT EXISTS site_branded_keywords (
   updated_at INTEGER NOT NULL
 );
 
+-- Пользовательские группы сайтов. Членство по хосту (как site_events): sc-domain:x.com,
+-- https://x.com/ и https://www.x.com/ — один сайт, в любом аккаунте. Сайт может быть
+-- в нескольких группах.
+CREATE TABLE IF NOT EXISTS site_groups (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS site_group_members (
+  group_id  INTEGER NOT NULL REFERENCES site_groups(id) ON DELETE CASCADE,
+  site_host TEXT NOT NULL,
+  added_at  INTEGER NOT NULL,
+  PRIMARY KEY (group_id, site_host)
+);
+
 CREATE TABLE IF NOT EXISTS site_health (
   site_url   TEXT PRIMARY KEY,
   data       TEXT NOT NULL,

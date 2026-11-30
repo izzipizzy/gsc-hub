@@ -1,5 +1,7 @@
 <script lang="ts">
   import PeriodPicker from '$lib/components/PeriodPicker.svelte';
+  import SiteFilters from '$lib/components/SiteFilters.svelte';
+  import SiteGroupMenu from '$lib/components/SiteGroupMenu.svelte';
   import { t, tx, plural, fmtNum, fmtPct, fmtDec, fmtDay, fmtCompact, getLocale } from '$lib/i18n/index.svelte';
   import SiteSearch from '$lib/components/SiteSearch.svelte';
   import Pager from '$lib/components/Pager.svelte';
@@ -113,7 +115,12 @@
   }
 
   const searchQuery = $derived(data.q);
-  const searchParam = $derived(searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : '');
+  // Every hand-built link carries the search and the account/group filters along.
+  const searchParam = $derived(
+    `${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ''}` +
+      `${data.filter.account ? `&account=${encodeURIComponent(data.filter.account)}` : ''}` +
+      `${data.filter.group ? `&group=${data.filter.group}` : ''}`
+  );
 
   // This page's cards, by group; the counts are over the whole portfolio.
   const favEntries = $derived(data.entries.filter((e) => e.group === 'fav'));
@@ -332,6 +339,7 @@
         >
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 10.5v2h11v-2M5 7l3 3 3-3M8 10V2.5"/></svg>
         </a>
+        <SiteGroupMenu siteUrl={e.siteUrl} groups={data.groups} memberOf={e.siteGroups} />
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-icon {isHidden ? 'bg-acc-t text-acc hover:bg-acc-t hover:text-acc' : 'text-ink-3'}"
@@ -415,7 +423,10 @@
   </header>
   {#if refreshError}<p class="app-errors">{tx(refreshError)}</p>{/if}
 
-  <div class="mb-3"><SiteSearch /></div>
+  <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <SiteSearch />
+    <SiteFilters accounts={data.accounts} groups={data.groups} filter={data.filter} />
+  </div>
   <SnapshotStatus status={data.status} schedule={data.schedule} />
   {#if hideError}<p class="app-errors">{tx(hideError)}</p>{/if}
 

@@ -109,3 +109,34 @@ it('rejects provider URL limits before spending and bounds response bytes', asyn
   fetcher.mockResolvedValue(new Response('a'.repeat(2*1024*1024+1)));
   await expect(checkIndexUrl({ provider: 'xmlriver', login: '123', secret: 'key' }, target)).rejects.toMatchObject({ code: 'provider' });
 });
+it('re-asks an XML River "not found" and believes any hit, since code 15 flips between requests', async () => {
+  const notFound = () => new Response(xml('<error code="15">no results</error>'));
+  const fetcher = vi.fn().mockResolvedValueOnce(notFound()).mockResolvedValueOnce(new Response(xml(doc(target))));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await checkIndexUrl({ provider: 'xmlriver', login: '1', secret: 's' }, target, undefined, 0)).toEqual({ status: 'found', matchedUrl: target });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+it('reports XML River "not found" only after every confirmation agrees', async () => {
+  const fetcher = vi.fn().mockImplementation(async () => new Response(xml('<error code="15">no results</error>')));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await checkIndexUrl({ provider: 'xmlriver', login: '1', secret: 's' }, target, undefined, 0)).toEqual({ status: 'not_found' });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+it('waits out busy channels inside confirmation but leaves a first-answer error to the job', async () => {
+  const busy = () => new Response(xml('<error code="111">busy</error>'));
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(xml('<error code="15">no</error>')))
+    .mockResolvedValueOnce(busy()).mockResolvedValueOnce(new Response(xml('<error code="500">net</error>')))
+    .mockResolvedValueOnce(new Response(xml(doc(target))));
+  vi.stubGlobal('fetch', fetcher);
+  expect((await checkIndexUrl({ provider: 'xmlriver', login: '1', secret: 's' }, target, undefined, 0)).status).toBe('found');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(busy()));
+  await expect(checkIndexUrl({ provider: 'xmlriver', login: '1', secret: 's' }, target, undefined, 0)).rejects.toMatchObject({ code: 'rate_limit' });
+});
+it('caps XML River requests per URL even when channels stay busy', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response(xml('<error code="15">no</error>')))
+    .mockImplementation(async () => new Response(xml('<error code="111">busy</error>')));
+  vi.stubGlobal('fetch', fetcher);
+  expect(await checkIndexUrl({ provider: 'xmlriver', login: '1', secret: 's' }, target, undefined, 0)).toEqual({ status: 'not_found' });
+  expect(fetcher).toHaveBeenCalledTimes(6);
+});

@@ -45,6 +45,27 @@ Built as a personal alternative to seogets-style SaaS tools when you have multip
 - Domain properties displayed as `example.com` (the `sc-domain:` GSC prefix is stripped for display, link still goes to `https://example.com/`).
 - Click any site row to expand a quick **URL Inspection** report for its top 10 URLs (verdict, coverage, robots, last crawl, canonical mismatch). Uses Google's URL Inspection API; daily quota is 2000 per Google account. Results are cached for **12 hours** in SQLite (key: account + site + url-set hash). Re-clicking the same site reuses the cache; **Force refresh** button bypasses it. The cache exists because URL Inspection has a hard 2000-call/day quota per Google account. Sites with no/low impressions in the current period fall back to URLs from their **sitemap**: gsc-hub asks Search Console which sitemaps the site submitted, downloads the first one (following sitemapindex if needed), and uses up to 10 page URLs from there. The homepage is always included.
 
+### Site groups and account filter (Dashboard and Sites)
+
+Large portfolios need slicing by more than a search box. Both `/dashboard` and `/properties` have two filters next to **Search sites**:
+
+- **Account**: show only the sites of one connected Google account. The list shows each account's site count and appears once you have more than one account.
+- **Group**: show only the sites of one of your own groups.
+
+**Creating groups and adding sites.**
+- Every site has a **folder button**: in the footer of its dashboard card, and next to its name in the Sites table. It opens a checklist of your groups. Tick a group to add the site, untick to remove it.
+- To create a group, type a name into **New group** in the same menu and press **Create**. The group is created and the site goes straight into it.
+- A filled folder means the site is in at least one group. On the Sites table the group names show as small badges under the account email.
+- **Groups…** next to the Group filter manages the groups themselves: create, rename, delete. Deleting a group never touches the sites, only the grouping.
+
+**How it behaves.**
+- A site can be in any number of groups.
+- Membership is by host, so `sc-domain:example.com`, `https://example.com/` and `https://www.example.com/` are one site, whichever Google account they come through.
+- Both filters run on the server, like search, hidden sites and favourites, so paging, sorting and counts are right across the whole portfolio, not just the current page.
+- Filters live in the URL (`?account=<id>&group=<id>`): bookmark a group view, share it, use browser back. Changing a filter starts again from page 1. A link to a deleted group simply shows everything.
+- On Sites, the totals bar and the per-account split describe the filtered portfolio, so pick a group to see its clicks and impressions. The search box still narrows only the table.
+- Groups are stored in SQLite (`site_groups`, `site_group_members`). Like everything else in gsc-hub, no Search Console data is stored, only the names and memberships.
+
 ### Sitemap submit
 - **Submit sitemap** button per site: resubmits every sitemap Search Console already knows for that property, falling back to a guessed `/sitemap.xml` if none are registered. Inline status (`✓ N` / failure reason in the tooltip).
 - **Submit all sitemaps** button in the toolbar: fans out across all visible (non-hidden) sites in parallel, with progress and an aggregate result.
@@ -60,10 +81,10 @@ Built as a personal alternative to seogets-style SaaS tools when you have multip
 - Same pattern as Top queries, but at page-URL granularity. Useful for finding the URL that pulled a sudden spike.
 
 ### Per-site analytics (`/properties/[site]`)
-Click through to a single property for a full SEO deep-dive. Tabs:
+Click through to a single property for a full SEO deep-dive. The **Overview** tab shows the top striking queries and the queries with CTR below benchmark, each with its **clicks** next to position, impressions and CTR. Clicks are often 0 in these two tables: by definition they collect queries that get few clicks yet. Tabs:
 - **Striking Distance** — queries ranking at positions 4–20 with real impressions: the fastest wins to page 1.
 - **Keyword Cannibalization** — queries where several of your own URLs compete, with a clear winner/loser breakdown.
-- **CTR Benchmark** — your actual click-through rate by position vs an industry-reference curve, plus the pages that under-perform it.
+- **CTR Benchmark** — your actual click-through rate by position vs an industry-reference curve, plus the pages that under-perform it. Both tables show clicks.
 - **Content Decay** — pages losing clicks **or** impressions vs the previous period.
 - **Branded vs non-branded** — traffic split, with editable brand terms per site.
 - **Site Health** — SSL (expiry / issuer / grade), Google Safe Browsing, and Core Web Vitals (PageSpeed Insights, mobile). Run on demand, cached per site. Needs a Google API key (see [Configuration](#configuration)); the tab stays hidden without one.
@@ -84,7 +105,7 @@ The same lenses across every non-hidden site at once, computed from a single que
 
 ### Google URL visibility checks
 
-- **Index checks** (`Проверка индексации`, `/index-check`) loads unique sitemap URLs and checks exact matches in Google through XML River or DataForSEO. Search by site address, select up to 20 sites and run one queue with per-site results and progress. Configure API credentials, balances, concurrency and retries in **Indexers** (`Индексаторы`, `/settings/integrations`); review the URL count and request budget before explicitly starting a paid check. Sitemap discovery uses all GSC and `robots.txt` declarations, including nested maps. **Copy not-found URLs** for one site or the entire queue, one per line, across all result pages; errors and unchecked URLs are excluded. Each run and its results remain in SQLite history after repeated checks and restarts; interrupted paid work never resumes automatically. A missing search match alone does not prove absence from Google's index. See [setup and provider contracts](docs/INDEX-CHECK.md).
+- **Index checks** (`Проверка индексации`, `/index-check`) loads unique sitemap URLs and checks exact matches in Google through XML River or DataForSEO. Search by site address, select up to 20 sites and run one queue with per-site results and progress. Configure API credentials, balances, concurrency and retries in **Index checks** settings (`/settings/index-check`); review the URL count and request budget before explicitly starting a paid check. Sitemap discovery uses all GSC and `robots.txt` declarations, including nested maps. **Copy not-found URLs** for one site or the entire queue, one per line, across all result pages; errors and unchecked URLs are excluded. Each run and its results remain in SQLite history after repeated checks and restarts; interrupted paid work never resumes automatically. A missing search match alone does not prove absence from Google's index. With XML River this is measurable: its "no results" answer (code 15) flips between requests for the same indexed URL, so gsc-hub re-asks a negative up to two more times and any hit wins. XML River does not bill error answers, so the confirmation costs nothing: you still pay for one request per found URL. See [setup and provider contracts](docs/INDEX-CHECK.md).
 
 ### Bing Webmaster + IndexNow
 - Bing performance data alongside GSC, with merged GSC/Bing keyword rollups.
@@ -163,6 +184,7 @@ claude mcp add --transport http gsc-hub https://your-hub.example.com/api/v1/mcp 
 - A separate **Today** block: the current day in Search Console's timezone, still accumulating, deliberately not compared with anything.
 - Grid of per-site cards: account label, site, sparkline of daily clicks for the current period, four metrics with **deltas vs the previous period of the same length** (e.g., last 7 days vs the 7 days before that). Green/red, also dual-encoded with `+` / `−` so colour-blind users get the signal.
 - Configurable density: **2 / 4 / 6 columns** via URL `?cols=`. Same period filter as Sites.
+- **Account** and **Group** filters, and a folder button on every card to put the site into groups. See [Site groups and account filter](#site-groups-and-account-filter-dashboard-and-sites).
 - Stable order across reloads (clicks desc, impressions tiebreaker, then alphabetical).
 
 ### CSV exports
