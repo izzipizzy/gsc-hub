@@ -289,7 +289,7 @@
           {#if countriesBusy}<p class="text-xs text-ink-3" role="status">{t('Загружаем список стран DataForSEO')}</p>{/if}
           {#if countriesError}<p class="text-xs text-dn" role="alert">{t('Список стран не обновлён:')} {tx(countriesError)} <button type="button" class="text-acc hover:underline" onclick={loadCountries} disabled={countriesBusy}>{t('Повторить')}</button></p>{/if}
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-2">
-            <label class="flex items-center gap-1.5"><input type="checkbox" class="accent-acc" bind:checked={skipRecent} onchange={() => { prepared = null; }} disabled={busy} />{t('Пропустить ключи, проверенные за')}</label>
+            <label class="flex cursor-pointer items-center gap-1.5"><input type="checkbox" class="accent-acc" bind:checked={skipRecent} onchange={() => { prepared = null; }} disabled={busy} />{t('Пропустить ключи, проверенные за')}</label>
             <input type="number" class="input h-6 w-14 px-1 text-right app-num" min="1" max="365" step="1" bind:value={recentDays} oninput={() => { prepared = null; }} disabled={busy || !skipRecent} aria-label={t('Число дней')} />
             <span>{t('дн.')}</span>
           </div>
@@ -382,7 +382,7 @@
         <label class="grid gap-1 text-ink-2"><span>{t('Ключ содержит')}</span><input class="input w-56 max-w-full" name="q" value={data.query.q} maxlength="200" /></label>
         <label class="grid gap-1 text-ink-2"><span>{t('Объём от')}</span><input class="input w-24 app-num" type="number" min="0" name="minVol" value={data.query.minVol ?? ''} /></label>
         <label class="grid gap-1 text-ink-2"><span>{t('Сложность до')}</span><input class="input w-20 app-num" type="number" min="0" max="100" name="kdMax" value={data.query.kdMax ?? ''} /></label>
-        <label class="flex h-7 items-center gap-1.5 text-ink-2" title={t('Сложности нет, когда у DataForSEO нет данных по ключу')}><input type="checkbox" class="accent-acc" name="hideNoKd" value="1" checked={data.query.hideNoKd} />{t('Скрыть без сложности')}</label>
+        <label class="flex h-7 cursor-pointer items-center gap-1.5 text-ink-2" title={t('Сложности нет, когда у DataForSEO нет данных по ключу')}><input type="checkbox" class="accent-acc" name="hideNoKd" value="1" checked={data.query.hideNoKd} />{t('Скрыть без сложности')}</label>
         <button class="btn btn-sec">{t('Применить')}</button>
         {#if filtered}<a class="btn btn-ghost" href={withParams((p) => { for (const key of ['q', 'minVol', 'kdMax', 'hideNoKd']) p.delete(key); })} data-sveltekit-noscroll>{t('Сбросить фильтр')}</a>{/if}
       </form>
