@@ -5,6 +5,24 @@ All notable changes to this project are documented here. Format loosely follows
 
 Русская версия — [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## [Unreleased]
+
+### Added
+
+- **Keywords** (`/keywords`, under Work): Google Ads search volume and keyword
+  difficulty from DataForSEO inside the panel. Paste or upload a list (up to
+  20,000 keywords), pick a country and language, check the number of paid
+  requests and start. Answers are stored in SQLite, so keywords checked within
+  the last N days (30 by default) are not paid for again. Sort, filter and page
+  through the results of one run or of every stored keyword, and download them
+  as CSV with monthly volumes. Uses the DataForSEO credentials from Index checks
+  settings; the new tables are created on start.
+
+### Changed
+
+- The key list on the API page is headed "API keys", so "Keywords" can name the
+  new section in both languages.
+
 ## [0.13.0] - 2026-11-30
 
 ### How to update / Как обновиться
