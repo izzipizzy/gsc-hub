@@ -1223,7 +1223,6 @@ export const pages = {
   'Ключи, по одному в строке': 'Keywords, one per line',
   'Загрузить из файла': 'Load from file',
   '.txt: ключ в строке; .csv: первая колонка': '.txt: one keyword per line; .csv: first column',
-  'Строк: {n}': 'Lines: {n}',
   'Выбери страну': 'Pick a country',
   'Список стран не загружен': 'Country list not loaded',
   'Язык': 'Language',

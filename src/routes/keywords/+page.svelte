@@ -226,7 +226,7 @@
   {#if message}<p class="app-errors" role="alert">{tx(message)}</p>{/if}
   <div class="desk">
     <section class="pane" aria-label={t('Список ключей')}>
-      <div class="pane-head">{t('Список ключей')} <span class="aside app-num">{t('до 20 000 за запуск')}</span></div>
+      <div class="pane-head">{t('Список ключей')} <span class="aside">{t('до 20 000 за запуск')}</span></div>
       <form class="pane-body grid gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]" onsubmit={(event) => { event.preventDefault(); prepare(); }}>
         <div class="grid min-w-0 gap-2">
           <label class="grid gap-1 text-xs text-ink-2"><span>{t('Ключи, по одному в строке')}</span>
@@ -236,7 +236,7 @@
           <div class="flex flex-wrap items-center gap-3 text-xs text-ink-3">
             <label class="btn btn-sec btn-sm cursor-pointer">{t('Загрузить из файла')}<input type="file" accept=".txt,.csv,text/plain,text/csv" class="sr-only" onchange={loadFile} disabled={busy} /></label>
             <span>{t('.txt: ключ в строке; .csv: первая колонка')}</span>
-            <span class="app-num">{t('Строк: {n}', { n: fmtNum(lineCount) })}</span>
+            <span>{t('Строк')} <span class="app-num">{fmtNum(lineCount)}</span></span>
             {#if fileNote}<span role="status">{fileNote}</span>{/if}
           </div>
         </div>
