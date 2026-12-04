@@ -437,7 +437,7 @@
       <div class="overflow-x-auto">
         <table class="app-table min-w-[56rem]">
           <caption class="sr-only">{t('Запуски проверки ключей: страна, язык, число ключей, стоимость и состояние')}</caption>
-          <thead><tr><th>{t('Начало')}</th><th>{t('Страна')}</th><th>{t('Язык')}</th><th class="num">{t('Ключей')}</th><th class="num">{t('Проверено')}</th><th class="num">{t('Недавние')}</th><th class="num">{t('Запросов')}</th><th class="num">{t('Стоимость')}</th><th>{t('Состояние')}</th></tr></thead>
+          <thead><tr><th>{t('Начало')}</th><th>{t('Страна')}</th><th>{t('Язык')}</th><th class="num">{t('Ключей')}</th><th class="num" title={t('С ответом или с ошибкой')}>{t('Обработано')}</th><th class="num">{t('Недавние')}</th><th class="num">{t('Запросов')}</th><th class="num">{t('Стоимость')}</th><th>{t('Состояние')}</th></tr></thead>
           <tbody>
             {#each data.history as entry (entry.id)}
               <tr class:is-selected={data.query.runId === entry.id}>

@@ -1210,6 +1210,8 @@ export const pages = {
   'Файл не в UTF-8: сохрани его как "CSV UTF-8" или текст UTF-8 и загрузи снова': 'The file is not UTF-8: save it as "CSV UTF-8" or UTF-8 text and upload it again',
   'Запрос с чужого сайта отклонён': 'Request from another site rejected',
   'Нужен JSON': 'JSON expected',
+  'Обработано': 'Processed',
+  'С ответом или с ошибкой': 'Answered or failed',
   'Не удалось выполнить запрос. Попробуй ещё раз': 'The request failed. Try again',
   'Из файла {name}: строк {n}': 'From {name}: {n} lines',
   'Срок для недавно проверенных ключей: от 1 до 365 дней': 'The recently checked window must be 1 to 365 days',
