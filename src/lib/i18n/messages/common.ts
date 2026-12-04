@@ -14,6 +14,7 @@ export const common = {
   'Покупка ссылок и постов: заказы, статусы, проверка ссылок': 'Buying links and posts: orders, statuses, link checks',
   'Проверка индексации': 'Index check',
   'Проверка URL из sitemap через XML River и DataForSEO': 'Checking sitemap URLs via XML River and DataForSEO',
+  'Ключи': 'Keywords',
   'Основное меню': 'Main menu',
   'Меню': 'Menu',
   'Настройки': 'Settings',

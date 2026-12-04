@@ -23,7 +23,8 @@
       items: [
         { href: '/events', label: 'События', title: 'Склейки доменов и покупки ссылок с датами' },
         { href: '/magiclinks', label: 'Меджики', title: 'Покупка ссылок и постов: заказы, статусы, проверка ссылок' },
-        { href: '/index-check', label: 'Проверка индексации', title: 'Проверка URL из sitemap через XML River и DataForSEO' }
+        { href: '/index-check', label: 'Проверка индексации', title: 'Проверка URL из sitemap через XML River и DataForSEO' },
+        { href: '/keywords', label: 'Ключи', title: 'Объём поиска и сложность ключей из DataForSEO' }
       ]
     }
   ] as const;
