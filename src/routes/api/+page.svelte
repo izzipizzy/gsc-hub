@@ -137,7 +137,7 @@
       </section>
 
       <section class="pane">
-        <div class="pane-head">{t('Ключи')} <span class="aside app-num">{data.keys.length}</span></div>
+        <div class="pane-head">{t('API-ключи')} <span class="aside app-num">{data.keys.length}</span></div>
         <div class="overflow-x-auto">
           <table class="app-table">
             <thead>

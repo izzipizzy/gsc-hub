@@ -96,7 +96,23 @@ export function parseXmlRiver(xml: string, url: string): IndexCheckOutcome {
   if (!results) throw new IndexProviderError('provider', 'XML River: в ответе нет результатов проверки');
   return matchResult(url, urls);
 }
-function dfsError(code: number): IndexProviderError {
+/** A non-2xx HTTP answer as a typed provider error; the body is never read or echoed. */
+export function httpStatusError(response: Response): IndexProviderError {
+  if ([401, 403].includes(response.status)) return new IndexProviderError('auth', 'Сервис отклонил авторизацию или доступ с IP сервера');
+  if (response.status === 402) return new IndexProviderError('quota', 'Сервис: недостаточно средств');
+  if (response.status === 429) {
+    const raw = response.headers.get('retry-after'), seconds = raw ? Number(raw) : NaN;
+    const retryAfterMs = Number.isFinite(seconds) ? seconds * 1000 : raw ? Date.parse(raw) - Date.now() : 0;
+    return new IndexProviderError('rate_limit', 'Сервис: превышен лимит запросов', true, Math.min(3_600_000, Math.max(0, retryAfterMs || 0)));
+  }
+  return new IndexProviderError('provider', `Сервис вернул HTTP ${response.status}`, response.status >= 500);
+}
+/** HTTP Basic header for the DataForSEO API login/password pair. */
+export function dataForSeoAuthorization(credentials: Pick<IndexCheckCredentials, 'login' | 'secret'>): string {
+  return `Basic ${Buffer.from(`${credentials.login}:${credentials.secret}`).toString('base64')}`;
+}
+/** DataForSEO status codes (envelope or task) as a typed provider error. */
+export function dfsError(code: number): IndexProviderError {
   if ([40100, 40104, 40201, 40204, 40207, 40208].includes(code)) return new IndexProviderError('auth', 'DataForSEO: проверь API-доступ, Login, Password и ограничения аккаунта');
   if ([40200, 40203, 40210].includes(code)) return new IndexProviderError('quota', 'DataForSEO: недостаточно средств или исчерпан лимит расходов');
   if ([40202, 40205, 40206, 40209].includes(code)) return new IndexProviderError('rate_limit', 'DataForSEO: достигнут лимит запросов или повторов');
@@ -118,7 +134,8 @@ export function parseDataForSeo(data: any, url: string): IndexCheckOutcome {
   }
   return outcome;
 }
-async function readResponse(response: Response): Promise<string> {
+/** Response body as text, capped at 2 MB so a runaway answer cannot fill memory. */
+export async function readResponse(response: Response, limit = 2 * 1024 * 1024): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) throw new IndexProviderError('provider', 'Сервис вернул пустой ответ');
   const chunks: Uint8Array[] = []; let size = 0;
@@ -126,7 +143,7 @@ async function readResponse(response: Response): Promise<string> {
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;
       size += value.length;
-      if (size > 2 * 1024 * 1024) throw new IndexProviderError('provider', 'Слишком большой ответ сервиса');
+      if (size > limit) throw new IndexProviderError('provider', 'Слишком большой ответ сервиса');
       chunks.push(value);
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
@@ -187,21 +204,12 @@ async function requestIndexUrl(credentials: IndexCheckCredentials, url: string, 
     if (keyword.length > 700) throw new IndexProviderError('invalid_url', 'DataForSEO: поисковый запрос длиннее 700 символов');
     endpoint = 'https://api.dataforseo.com/v3/serp/google/organic/live/advanced';
     options.method = 'POST';
-    options.headers = { Authorization: `Basic ${Buffer.from(`${credentials.login}:${credentials.secret}`).toString('base64')}`, 'Content-Type': 'application/json' };
+    options.headers = { Authorization: dataForSeoAuthorization(credentials), 'Content-Type': 'application/json' };
     options.body = JSON.stringify([{ keyword, location_code: 2840, language_code: 'en', device: 'desktop', depth: 10 }]);
   }
   try {
     const response = await fetch(endpoint, options);
-    if (!response.ok) {
-      if ([401, 403].includes(response.status)) throw new IndexProviderError('auth', 'Сервис отклонил авторизацию или доступ с IP сервера');
-      if (response.status === 402) throw new IndexProviderError('quota', 'Сервис: недостаточно средств');
-      if (response.status === 429) {
-        const raw = response.headers.get('retry-after'), seconds = raw ? Number(raw) : NaN;
-        const retryAfterMs = Number.isFinite(seconds) ? seconds * 1000 : raw ? Date.parse(raw) - Date.now() : 0;
-        throw new IndexProviderError('rate_limit', 'Сервис: превышен лимит запросов', true, Math.min(3_600_000, Math.max(0, retryAfterMs || 0)));
-      }
-      throw new IndexProviderError('provider', `Сервис вернул HTTP ${response.status}`, response.status >= 500);
-    }
+    if (!response.ok) throw httpStatusError(response);
     const body = await readResponse(response);
     if (credentials.provider === 'xmlriver') return parseXmlRiver(body, url);
     let data: unknown;

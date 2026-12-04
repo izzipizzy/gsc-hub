@@ -228,6 +228,63 @@ CREATE INDEX IF NOT EXISTS idx_index_check_site_date
 CREATE INDEX IF NOT EXISTS idx_index_check_date
   ON index_check_runs (started_at DESC, id DESC);
 
+-- Keyword metrics from DataForSEO (keyword-store.ts). A run is one pasted list;
+-- its items keep the input order. keyword_metrics holds the latest answer per
+-- keyword, country and language, so a keyword checked recently is not paid twice.
+CREATE TABLE IF NOT EXISTS keyword_runs (
+  id             TEXT PRIMARY KEY,
+  location_code  INTEGER NOT NULL,
+  location_name  TEXT NOT NULL,
+  language_code  TEXT NOT NULL,
+  language_name  TEXT NOT NULL,
+  state          TEXT NOT NULL,
+  total          INTEGER NOT NULL,
+  to_check       INTEGER NOT NULL,
+  done           INTEGER NOT NULL DEFAULT 0,
+  skipped_recent INTEGER NOT NULL DEFAULT 0,
+  batches_total  INTEGER NOT NULL,
+  batches_done   INTEGER NOT NULL DEFAULT 0,
+  requests       INTEGER NOT NULL DEFAULT 0,
+  cost_usd       REAL NOT NULL DEFAULT 0,
+  started_at     INTEGER NOT NULL,
+  finished_at    INTEGER,
+  stop_reason    TEXT,
+  options_json   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_keyword_runs_date ON keyword_runs (started_at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS keyword_run_items (
+  run_id   TEXT NOT NULL REFERENCES keyword_runs(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL,
+  keyword  TEXT NOT NULL,
+  batch    INTEGER,
+  status   TEXT NOT NULL,
+  PRIMARY KEY (run_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_keyword_run_items_batch ON keyword_run_items (run_id, batch);
+CREATE TABLE IF NOT EXISTS keyword_metrics (
+  keyword            TEXT NOT NULL,
+  location_code      INTEGER NOT NULL,
+  language_code      TEXT NOT NULL,
+  search_volume      INTEGER,
+  competition        TEXT,
+  competition_index  INTEGER,
+  cpc                REAL,
+  low_bid            REAL,
+  high_bid           REAL,
+  monthly_json       TEXT,
+  keyword_difficulty INTEGER,
+  volume_checked_at  INTEGER,
+  kd_checked_at      INTEGER,
+  PRIMARY KEY (keyword, location_code, language_code)
+);
+CREATE INDEX IF NOT EXISTS idx_keyword_metrics_scope ON keyword_metrics (location_code, language_code);
+-- DataForSEO Labs countries and languages, refreshed every 30 days.
+CREATE TABLE IF NOT EXISTS keyword_locations_cache (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  fetched_at INTEGER NOT NULL,
+  countries  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS app_config (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
