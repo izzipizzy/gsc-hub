@@ -15,8 +15,10 @@ All notable changes to this project are documented here. Format loosely follows
   requests and start. Answers are stored in SQLite, so keywords checked within
   the last N days (30 by default) are not paid for again. Sort, filter and page
   through the results of one run or of every stored keyword, and download them
-  as CSV with monthly volumes. Uses the DataForSEO credentials from Index checks
-  settings; the new tables are created on start.
+  as CSV with monthly volumes. Keywords DataForSEO has no difficulty for stay
+  in the "difficulty up to" filter unless "Hide without difficulty" is ticked.
+  Uses the DataForSEO credentials from Index checks settings; the new tables are
+  created on start.
 
 ### Changed
 

@@ -194,7 +194,10 @@ function scopeSql(query: KeywordQuery) {
   const keyword = query.scope === 'run' ? 'i.keyword' : 'm.keyword';
   if (query.q) { from += ` AND instr(${keyword}, ?) > 0`; values.push(query.q); }
   if (query.minVol !== null) { from += ' AND m.search_volume >= ?'; values.push(query.minVol); }
-  if (query.kdMax !== null) { from += ' AND m.keyword_difficulty <= ?'; values.push(query.kdMax); }
+  // No difficulty means DataForSEO has no data for the keyword, not that it is hard: such keywords
+  // pass "difficulty up to" (many have a large volume) unless hidden explicitly.
+  if (query.hideNoKd) from += ' AND m.keyword_difficulty IS NOT NULL';
+  if (query.kdMax !== null) { from += ' AND (m.keyword_difficulty <= ? OR m.keyword_difficulty IS NULL)'; values.push(query.kdMax); }
   const column = query.sort === 'keyword' ? keyword : ORDER[query.sort];
   const dir = query.dir === 'asc' ? 'ASC' : 'DESC';
   // Missing values sit at the bottom in both directions.

@@ -145,7 +145,7 @@
       live = result.run; prepared = null; pollError = '';
       await goto(withParams((p) => {
         p.set('run', result.run.id); p.set('loc', String(result.run.locationCode)); p.set('lang', result.run.languageCode);
-        for (const key of ['q', 'minVol', 'kdMax']) p.delete(key);
+        for (const key of ['q', 'minVol', 'kdMax', 'hideNoKd']) p.delete(key);
       }), { noScroll: true, keepFocus: true });
     } catch (e) {
       message = (e as Error).message;
@@ -183,7 +183,7 @@
   const sortDir = (field: KeywordSort) => (data.query.sort === field ? data.query.dir : '');
   const sortAria = (field: KeywordSort) => (data.query.sort === field ? (data.query.dir === 'asc' ? 'ascending' : 'descending') : undefined);
   const scopeRunId = $derived(data.run?.id ?? live?.id ?? data.history[0]?.id ?? null);
-  const filtered = $derived(!!data.query.q || data.query.minVol !== null || data.query.kdMax !== null);
+  const filtered = $derived(!!data.query.q || data.query.minVol !== null || data.query.kdMax !== null || data.query.hideNoKd);
   const exportHref = $derived.by(() => {
     const params = new URLSearchParams();
     if (data.query.scope === 'run' && data.query.runId) params.set('run', data.query.runId);
@@ -191,6 +191,7 @@
     if (data.query.q) params.set('q', data.query.q);
     if (data.query.minVol !== null) params.set('minVol', String(data.query.minVol));
     if (data.query.kdMax !== null) params.set('kdMax', String(data.query.kdMax));
+    if (data.query.hideNoKd) params.set('hideNoKd', '1');
     params.set('sort', data.query.sort); params.set('dir', data.query.dir);
     return `/keywords/export?${params}`;
   });
@@ -381,8 +382,9 @@
         <label class="grid gap-1 text-ink-2"><span>{t('Ключ содержит')}</span><input class="input w-56 max-w-full" name="q" value={data.query.q} maxlength="200" /></label>
         <label class="grid gap-1 text-ink-2"><span>{t('Объём от')}</span><input class="input w-24 app-num" type="number" min="0" name="minVol" value={data.query.minVol ?? ''} /></label>
         <label class="grid gap-1 text-ink-2"><span>{t('Сложность до')}</span><input class="input w-20 app-num" type="number" min="0" max="100" name="kdMax" value={data.query.kdMax ?? ''} /></label>
+        <label class="flex h-7 items-center gap-1.5 text-ink-2" title={t('Сложности нет, когда у DataForSEO нет данных по ключу')}><input type="checkbox" class="accent-acc" name="hideNoKd" value="1" checked={data.query.hideNoKd} />{t('Скрыть без сложности')}</label>
         <button class="btn btn-sec">{t('Применить')}</button>
-        {#if filtered}<a class="btn btn-ghost" href={withParams((p) => { for (const key of ['q', 'minVol', 'kdMax']) p.delete(key); })} data-sveltekit-noscroll>{t('Сбросить фильтр')}</a>{/if}
+        {#if filtered}<a class="btn btn-ghost" href={withParams((p) => { for (const key of ['q', 'minVol', 'kdMax', 'hideNoKd']) p.delete(key); })} data-sveltekit-noscroll>{t('Сбросить фильтр')}</a>{/if}
       </form>
       <p class="border-b border-line px-3 py-1 text-[11px] text-ink-3 md:hidden">{t('Таблица прокручивается по горизонтали.')}</p>
       <div class="overflow-x-auto">

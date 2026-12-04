@@ -1274,6 +1274,8 @@ export const pages = {
   'Ключ содержит': 'Keyword contains',
   'Объём от': 'Volume from',
   'Сложность до': 'Difficulty up to',
+  'Скрыть без сложности': 'Hide without difficulty',
+  'Сложности нет, когда у DataForSEO нет данных по ключу': 'No difficulty means DataForSEO has no data for the keyword',
   'Сбросить фильтр': 'Reset filter',
   'Объём поиска, сложность, конкуренция и цена клика по ключам': 'Search volume, difficulty, competition and cost per click by keyword',
   'Ключевое слово': 'Keyword',

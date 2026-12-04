@@ -177,6 +177,24 @@ describe('keywords routes', () => {
     // Contains "slot 1", volume >= 1000 and difficulty <= 20: slots 100-120, highest volume first.
     expect(filtered.results.rows.map((r: KeywordRow) => r.keyword)).toEqual(Array.from({ length: 21 }, (_, i) => `slot ${120 - i}`));
   });
+
+  it('keeps keywords without difficulty under "difficulty up to" unless hidden, on the page and in CSV', async () => {
+    const insert = database.prepare('INSERT INTO keyword_metrics (keyword, location_code, language_code, search_volume, keyword_difficulty, volume_checked_at) VALUES (?, 2616, ?, ?, ?, ?)');
+    insert.run('easy', 'pl', 5000, 10, Date.now());
+    insert.run('hard', 'pl', 9000, 60, Date.now());
+    insert.run('no data', 'pl', 27000, null, Date.now());
+    insert.run('no data small', 'pl', 50, null, Date.now());
+    const names = (query: string) => pageLoad(admin, `?loc=2616&lang=pl${query}`).results.rows.map((r: KeywordRow) => r.keyword);
+    // Unknown difficulty sorts last, whatever the direction.
+    expect(names('&minVol=1000&kdMax=20&sort=kd&dir=asc')).toEqual(['easy', 'no data']);
+    expect(names('&minVol=1000&kdMax=20&hideNoKd=1')).toEqual(['easy']);
+    expect(names('&hideNoKd=1')).toEqual(['hard', 'easy']);
+    expect(names('&kdMax=100')).toEqual(['no data', 'hard', 'easy', 'no data small']);
+    expect(pageLoad(admin, '?loc=2616&lang=pl&hideNoKd=1').query.hideNoKd).toBe(true);
+    const keywordsInCsv = async (query: string) => (await (await csv(admin, `?loc=2616&lang=pl${query}`)).text()).slice(1).trim().split('\n').slice(1).map((l) => l.split(',')[0]);
+    expect(await keywordsInCsv('&minVol=1000&kdMax=20')).toEqual(['no data', 'easy']);
+    expect(await keywordsInCsv('&minVol=1000&kdMax=20&hideNoKd=1')).toEqual(['easy']);
+  });
 });
 
 describe('keywordsCsv', () => {

@@ -220,6 +220,8 @@ export interface KeywordQuery {
   q: string;
   minVol: number | null;
   kdMax: number | null;
+  /** Hide keywords DataForSEO has no difficulty for; by default they pass the difficulty filter. */
+  hideNoKd: boolean;
   sort: KeywordSort;
   dir: 'asc' | 'desc';
   page: number;
@@ -246,6 +248,7 @@ export function parseKeywordQuery(params: URLSearchParams, fallback: { locationC
     q: normalizeKeyword((params.get('q') ?? '').slice(0, 200)),
     minVol: intParam(params.get('minVol'), 0, 1_000_000_000),
     kdMax: intParam(params.get('kdMax'), 0, 100),
+    hideNoKd: params.get('hideNoKd') === '1',
     sort,
     dir,
     page: intParam(params.get('page'), 1, 1_000_000) ?? 1

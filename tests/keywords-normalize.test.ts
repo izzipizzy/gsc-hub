@@ -89,15 +89,15 @@ describe('parseKeywordQuery', () => {
   const fallback = { locationCode: 2616, languageCode: 'pl' };
   it('defaults to volume descending over all stored keywords of the fallback scope', () => {
     expect(parseKeywordQuery(new URLSearchParams(''), fallback)).toEqual({
-      scope: 'all', runId: null, locationCode: 2616, languageCode: 'pl', q: '', minVol: null, kdMax: null, sort: 'volume', dir: 'desc', page: 1
+      scope: 'all', runId: null, locationCode: 2616, languageCode: 'pl', q: '', minVol: null, kdMax: null, hideNoKd: false, sort: 'volume', dir: 'desc', page: 1
     });
   });
 
   it('reads valid params and ignores malformed ones', () => {
-    const query = parseKeywordQuery(new URLSearchParams('run=r1&loc=2840&lang=en&q=Big%20Bass&minVol=100&kdMax=40&sort=kd&dir=asc&page=3'), fallback);
-    expect(query).toMatchObject({ scope: 'run', runId: 'r1', locationCode: 2840, languageCode: 'en', q: 'big bass', minVol: 100, kdMax: 40, sort: 'kd', dir: 'asc', page: 3 });
-    const bad = parseKeywordQuery(new URLSearchParams('loc=abc&lang=<x>&minVol=-1&kdMax=101&sort=drop&dir=up&page=0'), fallback);
-    expect(bad).toMatchObject({ locationCode: 2616, languageCode: 'pl', minVol: null, kdMax: null, sort: 'volume', dir: 'desc', page: 1 });
+    const query = parseKeywordQuery(new URLSearchParams('run=r1&loc=2840&lang=en&q=Big%20Bass&minVol=100&kdMax=40&hideNoKd=1&sort=kd&dir=asc&page=3'), fallback);
+    expect(query).toMatchObject({ scope: 'run', runId: 'r1', locationCode: 2840, languageCode: 'en', q: 'big bass', minVol: 100, kdMax: 40, hideNoKd: true, sort: 'kd', dir: 'asc', page: 3 });
+    const bad = parseKeywordQuery(new URLSearchParams('loc=abc&lang=<x>&minVol=-1&kdMax=101&hideNoKd=yes&sort=drop&dir=up&page=0'), fallback);
+    expect(bad).toMatchObject({ locationCode: 2616, languageCode: 'pl', minVol: null, kdMax: null, hideNoKd: false, sort: 'volume', dir: 'desc', page: 1 });
   });
 });
 
