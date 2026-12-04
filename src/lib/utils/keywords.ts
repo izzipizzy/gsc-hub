@@ -51,7 +51,7 @@ export function normalizeKeyword(raw: string): string {
 
 /** Why a normalised keyword cannot be sent, or null when it can. */
 export function keywordProblem(keyword: string): KeywordDropReason | null {
-  if (!keyword) return 'empty';
+  if (!keyword || !/[\p{L}\p{N}]/u.test(keyword)) return 'empty';
   if ([...keyword].length > KEYWORD_MAX_CHARS) return 'too_long';
   if (keyword.split(' ').length > KEYWORD_MAX_WORDS) return 'too_many_words';
   return null;
@@ -96,17 +96,44 @@ function splitCsvRecord(line: string, delimiter: string): string[] {
   return fields;
 }
 
-/** CSV records, keeping line breaks that sit inside quoted fields. */
+/**
+ * CSV records, keeping line breaks that sit inside quoted fields. A quote opens a
+ * quoted field only at the start of a field, so a bare inch mark (12" pizza) stays
+ * text; a quote that never closes falls back to one record per line.
+ */
 function csvRecords(text: string): string[] {
   const records: string[] = [];
-  let current = '', quotes = 0;
-  for (const line of text.split(/\r\n|\n|\r/)) {
-    current = quotes % 2 ? `${current}\n${line}` : line;
-    quotes += (line.match(/"/g) ?? []).length;
-    if (quotes % 2 === 0) { records.push(current); current = ''; quotes = 0; }
+  let current = '', quoted = false, fieldStart = true, recordStart = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { current += '""'; i++; continue; }
+      if (ch === '"') quoted = false;
+      current += ch;
+      continue;
+    }
+    if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      records.push(current); current = ''; fieldStart = true; recordStart = i + 1;
+      continue;
+    }
+    if (ch === '"' && fieldStart) quoted = true;
+    current += ch;
+    fieldStart = ch === ',' || ch === ';' || ch === '\t' || (fieldStart && ch === ' ' && !quoted);
   }
+  if (quoted) return [...records, ...text.slice(recordStart).split(/\r\n|\n|\r/)];
   if (current) records.push(current);
   return records;
+}
+
+/**
+ * Text of an uploaded keyword file, or null when it is not UTF-8. Excel's plain
+ * "CSV" is saved in a local code page (Windows-1250, 1251): decoding it as UTF-8
+ * would quietly turn letters like ł or ж into other keywords that then get paid for.
+ */
+export function decodeKeywordFile(bytes: ArrayBuffer | Uint8Array): string | null {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return null; }
 }
 
 const HEADER = /^(keywords?|key ?phrases?|query|queries|ключ(и|евые слова|евое слово)?|запросы?|фразы?)$/i;

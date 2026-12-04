@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isNormalizedKeyword, keywordLinesFromFile, normalizeKeyword, parseKeywordQuery, prepareKeywords } from '../src/lib/utils/keywords';
+import { decodeKeywordFile, isNormalizedKeyword, keywordLinesFromFile, normalizeKeyword, parseKeywordQuery, prepareKeywords } from '../src/lib/utils/keywords';
 
 describe('normalizeKeyword', () => {
   it.each([
@@ -98,5 +98,30 @@ describe('parseKeywordQuery', () => {
     expect(query).toMatchObject({ scope: 'run', runId: 'r1', locationCode: 2840, languageCode: 'en', q: 'big bass', minVol: 100, kdMax: 40, sort: 'kd', dir: 'asc', page: 3 });
     const bad = parseKeywordQuery(new URLSearchParams('loc=abc&lang=<x>&minVol=-1&kdMax=101&sort=drop&dir=up&page=0'), fallback);
     expect(bad).toMatchObject({ locationCode: 2616, languageCode: 'pl', minVol: null, kdMax: null, sort: 'volume', dir: 'desc', page: 1 });
+  });
+});
+
+describe('lines with nothing to search for', () => {
+  it('drops separators made of symbols and lone accents instead of paying for them', () => {
+    const result = prepareKeywords(['&', '& .', '\u0301', '- & -', 'rock & roll']);
+    expect(result.keywords).toEqual(['rock & roll']);
+    expect(result.dropped.map((d) => d.reason)).toEqual(['empty', 'empty', 'empty', 'empty']);
+  });
+});
+
+describe('uploaded file text', () => {
+  it('reads UTF-8 and refuses a legacy code page instead of mangling letters', () => {
+    expect(decodeKeywordFile(new TextEncoder().encode('szybka wypłata\nигровые автоматы'))).toBe('szybka wypłata\nигровые автоматы');
+    // "wypłata" in Windows-1250: ł is the single byte 0xB3.
+    expect(decodeKeywordFile(new Uint8Array([0x77, 0x79, 0x70, 0xb3, 0x61, 0x74, 0x61]))).toBeNull();
+  });
+
+  it('keeps a bare inch mark as text instead of merging the rest of the CSV', () => {
+    expect(keywordLinesFromFile('list.csv', 'keyword;volume\n12" pizza oven;10\nbig bass;20\nsweet bonanza;30')).toEqual(['12" pizza oven', 'big bass', 'sweet bonanza']);
+  });
+
+  it('still keeps a line break inside a quoted field and survives a quote that never closes', () => {
+    expect(keywordLinesFromFile('list.csv', 'keyword,volume\n"big\nbass",10\nzeus,20')).toEqual(['big\nbass', 'zeus']);
+    expect(keywordLinesFromFile('list.csv', 'keyword,volume\nzeus,20\n"broken,10\nbig bass,30')).toEqual(['zeus', 'broken,10', 'big bass']);
   });
 });

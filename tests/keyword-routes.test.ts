@@ -21,8 +21,15 @@ const admin = { user: { role: 'admin' } };
 const outsiders = [{ user: { role: 'manager' } }, {}];
 const pageLoad = (locals: object, query = '') => load({ locals, url: new URL('http://localhost/keywords' + query), depends: () => {} } as any) as any;
 const apiGet = (locals: object, query: string) => GET({ locals, url: new URL('http://localhost/keywords/api' + query) } as any);
-const apiPost = (locals: object, body: unknown, headers: Record<string, string> = {}) =>
-  POST({ locals, request: new Request('http://localhost/keywords/api', { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }) } as any);
+const apiPost = (locals: object, body: unknown, headers: Record<string, string | null> = {}) => {
+  const merged = new Headers({ 'content-type': 'application/json' });
+  for (const [k, v] of Object.entries(headers)) v === null ? merged.delete(k) : merged.set(k, v);
+  const request = new Request('http://localhost/keywords/api', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+  // A string body sets text/plain on its own: rebuild the headers exactly as the test asks.
+  for (const k of [...request.headers.keys()]) request.headers.delete(k);
+  for (const [k, v] of merged) request.headers.set(k, v);
+  return POST({ locals, request, url: new URL('http://localhost/keywords/api') } as any);
+};
 const csv = (locals: object, query = '') => EXPORT({ locals, url: new URL('http://localhost/keywords/export' + query) } as any);
 const dfsOk = (result: unknown) => new Response(JSON.stringify({ status_code: 20000, cost: 0.05, tasks: [{ status_code: 20000, cost: 0.05, result }] }));
 const preview = (keywords: string[]) => ({ action: 'preview', keywords, locationCode: 2616, languageCode: 'pl', skipRecentDays: 30 });
@@ -61,9 +68,44 @@ describe('keywords routes', () => {
     expect(Buffer.byteLength(body)).toBeGreaterThan(3_000_000);
     const response = await apiPost(admin, body);
     expect(await response.json()).toMatchObject({ total: 20_000, toCheck: 20_000, batches: 20, requests: 40 });
-    const huge = 'x'.repeat(5 * 1024 * 1024 + 1);
+    const huge = 'x'.repeat(7 * 1024 * 1024 + 1);
     await expect(apiPost(admin, huge)).rejects.toMatchObject({ status: 413 });
-    await expect(apiPost(admin, '{}', { 'content-length': String(6 * 1024 * 1024) })).rejects.toMatchObject({ status: 413 });
+    await expect(apiPost(admin, '{}', { 'content-length': String(8 * 1024 * 1024) })).rejects.toMatchObject({ status: 413 });
+  });
+
+  it('accepts only same-origin JSON, so another site cannot start a paid run', async () => {
+    const start = { action: 'start', keywords: ['big bass'], locationCode: 2616, languageCode: 'pl', skipRecentDays: null, confirmed: true, expectedToCheck: 1 };
+    // A no-cors fetch with a Blob body sends no Content-Type and passes SvelteKit's form-only CSRF check.
+    await expect(apiPost(admin, start, { 'content-type': null })).rejects.toMatchObject({ status: 415 });
+    await expect(apiPost(admin, start, { 'content-type': 'text/plain' })).rejects.toMatchObject({ status: 415 });
+    await expect(apiPost(admin, start, { origin: 'https://tds.example.com' })).rejects.toMatchObject({ status: 403 });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect((database.prepare('SELECT COUNT(*) AS n FROM keyword_runs').get() as { n: number }).n).toBe(0);
+    const same = await apiPost(admin, preview(['big bass']), { origin: 'http://localhost' });
+    expect(same.status).toBe(200);
+  });
+
+  it('returns the same run when a start is repeated with the same request id', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    const requestId = '0b6a7f9e-3c1d-4e2f-9a8b-7c6d5e4f3a2b';
+    const start = { action: 'start', keywords: ['big bass'], locationCode: 2616, languageCode: 'pl', skipRecentDays: null, confirmed: true, expectedToCheck: 1, requestId };
+    const first = await (await apiPost(admin, start)).json();
+    const again = await (await apiPost(admin, start)).json();
+    expect(again.run.id).toBe(first.run.id);
+    expect(first.run.id).toBe(requestId);
+    expect((database.prepare('SELECT COUNT(*) AS n FROM keyword_runs').get() as { n: number }).n).toBe(1);
+    expect((await (await apiGet(admin, '?action=current')).json()).run.id).toBe(requestId);
+    await expect(apiPost(admin, { ...start, requestId: 'not-an-id' })).rejects.toMatchObject({ status: 400 });
+    await apiPost(admin, { action: 'cancel', id: requestId });
+  });
+
+  it('hides internal failures behind a generic 500 instead of echoing them', async () => {
+    const spy = vi.spyOn(keywordJobs, 'plan').mockImplementation(() => { throw new Error('SqliteError: database is locked at /data/app.db'); });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failure = await Promise.resolve().then(() => apiPost(admin, preview(["big bass"]))).catch((e: unknown) => e as { status: number; body: unknown });
+    expect(failure).toMatchObject({ status: 500 });
+    expect(JSON.stringify(failure.body)).not.toMatch(/Sqlite|\/data/);
+    spy.mockRestore(); error.mockRestore();
   });
 
   it('rejects malformed bodies and lists that were not prepared', async () => {

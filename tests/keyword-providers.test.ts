@@ -120,4 +120,10 @@ describe('matchToRequested', () => {
     expect(matched.has('missing')).toBe(false);
     expect(matched.size).toBe(2);
   });
+  it('gives every merged near-duplicate the item Google returned for it', () => {
+    const matched = matchToRequested(['big-bass', 'big bass', 'zeus'], [{ keyword: 'big bass', v: 1 }]);
+    expect(matched.get('big bass')).toEqual({ keyword: 'big bass', v: 1 });
+    expect(matched.get('big-bass')).toEqual({ keyword: 'big bass', v: 1 });
+    expect(matched.has('zeus')).toBe(false);
+  });
 });

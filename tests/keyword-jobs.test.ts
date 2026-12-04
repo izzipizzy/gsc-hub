@@ -172,6 +172,17 @@ describe('KeywordJobs', () => {
     expect(items(run.id).slice(3000).every((i) => i.status === 'skipped')).toBe(true);
   });
 
+  it('never resends a batch after a timeout or a lost connection, which may already be billed', async () => {
+    for (const thrown of [Object.assign(new Error('aborted'), { name: 'TimeoutError' }), new TypeError('fetch failed')]) {
+      const api = fakeApi({ volume: () => { throw thrown; } }), jobs = jobsWith(api.fetch, { retries: 2 });
+      const run = jobs.start(db, { ...input(['big bass'], null), confirmed: true, expectedToCheck: 1 });
+      await jobs.whenSettled();
+      expect(api.calls.filter((c) => c.path === SEARCH_VOLUME_PATH)).toHaveLength(1);
+      expect(jobs.get(db, run.id)).toMatchObject({ requests: 1 });
+      expect(items(run.id)[0].status).toBe('error');
+    }
+  });
+
   it('cancel during the pause stops before the next paid call', async () => {
     let wake!: () => void;
     const blockingSleep = vi.fn((_ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {

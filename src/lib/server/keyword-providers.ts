@@ -188,19 +188,18 @@ const loose = (keyword: string) => keyword.normalize('NFKC').toLowerCase().repla
 export function matchToRequested<T extends { keyword: string }>(requested: string[], items: T[]): Map<string, T> {
   const matched = new Map<string, T>();
   const asked = new Set(requested);
-  const byLoose = new Map<string, string[]>();
-  for (const keyword of requested) {
-    const key = loose(keyword);
-    byLoose.set(key, [...(byLoose.get(key) ?? []), keyword]);
-  }
-  const leftovers: T[] = [];
   for (const item of items) {
     const exact = item.keyword.toLowerCase();
     if (asked.has(exact) && !matched.has(exact)) matched.set(exact, item);
-    else leftovers.push(item);
   }
-  for (const item of leftovers) {
-    for (const keyword of byLoose.get(loose(item.keyword)) ?? []) if (!matched.has(keyword)) matched.set(keyword, item);
+  // Google merges near-duplicates ("big-bass" and "big bass") into one item: every
+  // requested keyword still without an answer takes the item that matches it loosely.
+  const byLooseItem = new Map<string, T>();
+  for (const item of items) { const key = loose(item.keyword); if (key && !byLooseItem.has(key)) byLooseItem.set(key, item); }
+  for (const keyword of requested) {
+    if (matched.has(keyword)) continue;
+    const key = loose(keyword), item = key ? byLooseItem.get(key) : undefined;
+    if (item) matched.set(keyword, item);
   }
   return matched;
 }

@@ -12,6 +12,10 @@ import { isNormalizedKeyword, KEYWORD_BATCH, KEYWORD_RUN_CAP, type KeywordCountr
   type KeywordRunSummary } from '$lib/utils/keywords';
 
 export const NOT_CONFIGURED = 'DataForSEO не настроен: добавь API Login и Password в настройках проверки индексации';
+/** A problem with the request itself; its text is safe to show. Anything else is an internal failure. */
+export class KeywordInputError extends Error {}
+/** Client-made id of one start attempt: repeating the same start returns the run it created. */
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BUSY = 'Уже идёт проверка ключей. Дождись завершения или останови её';
 const DAY = 24 * 60 * 60_000;
 
@@ -70,6 +74,8 @@ export function dataForSeoCredentials(database: Db): IndexCheckCredentials | nul
 }
 
 class NotSent extends Error {}
+/** Failures after which DataForSEO may or may not have charged the request. */
+const UNKNOWN_OUTCOME = new Set<string>(['timeout', 'network']);
 
 export class KeywordJobs {
   private active: ActiveRun | null = null;
@@ -117,18 +123,18 @@ export class KeywordJobs {
   /** Validates a list exactly as it would be started; no provider calls. */
   plan(database: Db, input: KeywordRunInput): KeywordPlan {
     const { keywords } = input;
-    if (!Array.isArray(keywords) || keywords.length === 0) throw new Error('Список ключей пуст');
-    if (keywords.length > KEYWORD_RUN_CAP) throw new Error('Больше 20 000 ключей в одном запуске: раздели список');
+    if (!Array.isArray(keywords) || keywords.length === 0) throw new KeywordInputError('Список ключей пуст');
+    if (keywords.length > KEYWORD_RUN_CAP) throw new KeywordInputError('Больше 20 000 ключей в одном запуске: раздели список');
     if (!keywords.every(isNormalizedKeyword) || new Set(keywords).size !== keywords.length) {
-      throw new Error('Список не прошёл проверку: подготовь его заново');
+      throw new KeywordInputError('Список не прошёл проверку: подготовь его заново');
     }
     const countries = getCachedCountries(database)?.countries ?? [];
     const country = countries.find((c) => c.code === input.locationCode);
     const language = country?.languages.find((l) => l.code === input.languageCode);
-    if (!country || !language) throw new Error('Выбери страну и язык из списка');
+    if (!country || !language) throw new KeywordInputError('Выбери страну и язык из списка');
     const days = input.skipRecentDays;
     if (days !== null && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)) {
-      throw new Error('Срок для недавно проверенных ключей: от 1 до 365 дней');
+      throw new KeywordInputError('Срок для недавно проверенных ключей: от 1 до 365 дней');
     }
     const recent = days === null ? new Set<string>()
       : recentKeywords(database, keywords, { locationCode: country.code, languageCode: language.code }, this.now() - days * DAY);
@@ -137,16 +143,20 @@ export class KeywordJobs {
     return { keywords, country, language, skipRecentDays: days, recent, toCheck, batches, requests: batches * 2 };
   }
 
-  start(database: Db, input: KeywordRunInput & { confirmed?: unknown; expectedToCheck?: unknown }): KeywordRunSummary {
+  start(database: Db, input: KeywordRunInput & { confirmed?: unknown; expectedToCheck?: unknown; requestId?: unknown }): KeywordRunSummary {
     this.recover(database);
-    if (input.confirmed !== true) throw new Error('Подтверди запуск платной проверки');
-    if (this.active) throw new Error(BUSY);
+    if (input.confirmed !== true) throw new KeywordInputError('Подтверди запуск платной проверки');
+    const requestId = typeof input.requestId === 'string' && REQUEST_ID.test(input.requestId) ? input.requestId : null;
+    if (input.requestId !== undefined && !requestId) throw new KeywordInputError('Некорректный запрос');
+    // A retried start (timeout, lost response) must not pay for the same list twice.
+    if (requestId) { const existing = this.get(database, requestId); if (existing) return existing; }
+    if (this.active) throw new KeywordInputError(BUSY);
     const credentials = dataForSeoCredentials(database);
-    if (!credentials) throw new Error(NOT_CONFIGURED);
+    if (!credentials) throw new KeywordInputError(NOT_CONFIGURED);
     const plan = this.plan(database, input);
-    if (input.expectedToCheck !== plan.toCheck) throw new Error('Данные изменились с момента подготовки. Подготовь список заново');
+    if (input.expectedToCheck !== plan.toCheck) throw new KeywordInputError('Данные изменились с момента подготовки. Подготовь список заново');
     const run = createKeywordRun(database, {
-      id: randomUUID(), locationCode: plan.country.code, locationName: plan.country.name,
+      id: requestId ?? randomUUID(), locationCode: plan.country.code, locationName: plan.country.name,
       languageCode: plan.language.code, languageName: plan.language.name, startedAt: this.now(),
       keywords: plan.keywords, recent: plan.recent, batchSize: this.batchSize, options: { skipRecentDays: plan.skipRecentDays }
     }); // Must succeed before any paid request is sent.
@@ -221,8 +231,10 @@ export class KeywordJobs {
         return result;
       } catch (e) {
         const failure = e instanceof IndexProviderError ? e : new IndexProviderError('provider', 'Не удалось обработать ответ DataForSEO');
+        active.retrying = null;
         if (active.cancelled) throw new IndexProviderError('cancelled', 'Запрос прерван; результат и списание неизвестны');
-        if (!failure.retryable || attempt >= this.retries) throw failure;
+        // A timeout or a dropped connection may still be billed: sending the batch again could pay twice.
+        if (!failure.retryable || UNKNOWN_OUTCOME.has(failure.code) || attempt >= this.retries) throw failure;
         active.retrying = failure.message;
         const delay = Math.max(this.retryDelayMs, failure.retryAfterMs);
         active.nextRequestAt = this.now() + delay;

@@ -7,7 +7,7 @@
   import Pager from '$lib/components/Pager.svelte';
   import SortCaret from '$lib/components/SortCaret.svelte';
   import { SERIES } from '$lib/chart-theme';
-  import { KEYWORD_DROP_REASONS, KEYWORD_RECENT_DAYS, KEYWORD_RUN_CAP, keywordLinesFromFile, prepareKeywords,
+  import { KEYWORD_DROP_REASONS, KEYWORD_RECENT_DAYS, KEYWORD_RUN_CAP, decodeKeywordFile, keywordLinesFromFile, prepareKeywords,
     type KeywordCountry, type KeywordItemStatus, type KeywordRunState, type KeywordRunSummary, type KeywordSort,
     type PreparedKeywords } from '$lib/utils/keywords';
   import type { PageData } from './$types';
@@ -18,18 +18,23 @@
   type Prepared = PreparedKeywords & { recent: number; toCheck: number; batches: number; requests: number;
     locationCode: number; languageCode: string; skipRecentDays: number | null };
 
-  let countries = $state<KeywordCountry[]>(untrack(() => data.countries));
+  // Replaced as a whole, never edited in place: no deep proxy over thousands of entries.
+  let countries = $state.raw<KeywordCountry[]>(untrack(() => data.countries));
   let countriesError = $state('');
   let countriesBusy = $state(false);
-  let locationCode = $state(untrack(() => data.selection.locationCode));
-  let languageCode = $state(untrack(() => data.selection.languageCode));
+  // Follow the URL (Back, a history link), while the pickers can still set them locally.
+  let locationCode = $derived(data.selection.locationCode);
+  let languageCode = $derived(data.selection.languageCode);
   const country = $derived(countries.find((c) => c.code === locationCode) ?? null);
   const language = $derived(country?.languages.find((l) => l.code === languageCode) ?? null);
   let text = $state('');
   let fileNote = $state('');
   let skipRecent = $state(true);
   let recentDays = $state<number | string>(KEYWORD_RECENT_DAYS);
-  let prepared = $state<Prepared | null>(null);
+  let prepared = $state.raw<Prepared | null>(null);
+  // One id per prepared list: a start retried after a timeout returns the run it already created.
+  let requestId = '';
+  let destroyed = false;
   let busy = $state(false);
   let message = $state('');
   let live = $state<KeywordRunSummary | null>(untrack(() => data.current));
@@ -59,10 +64,11 @@
   }
 
   function withParams(edit: (params: URLSearchParams) => void): string {
-    const url = new URL(page.url);
-    edit(url.searchParams);
-    url.searchParams.delete('page');
-    return `${url.pathname}${url.search}`;
+    const params = new URLSearchParams(page.url.searchParams);
+    edit(params);
+    params.delete('page');
+    const query = params.toString();
+    return `/keywords${query ? `?${query}` : ''}`;
   }
 
   function persist() {
@@ -70,6 +76,7 @@
   }
 
   async function selectScope() {
+    if (destroyed) return;
     if (country && !country.languages.some((l) => l.code === languageCode)) languageCode = country.languages[0]?.code ?? languageCode;
     prepared = null;
     persist();
@@ -99,7 +106,9 @@
     if (!file) return;
     message = ''; fileNote = '';
     if (file.size > 10 * 1024 * 1024) { message = t('Файл больше 10 МБ: раздели список'); return; }
-    const lines = keywordLinesFromFile(file.name, await file.text()).filter((l) => l.trim());
+    const decoded = decodeKeywordFile(await file.arrayBuffer());
+    if (decoded === null) { message = t('Файл не в UTF-8: сохрани его как "CSV UTF-8" или текст UTF-8 и загрузи снова'); return; }
+    const lines = keywordLinesFromFile(file.name, decoded).filter((l) => l.trim());
     text = lines.join('\n'); prepared = null;
     fileNote = t('Из файла {name}: строк {n}', { name: file.name, n: fmtNum(lines.length) });
   }
@@ -121,6 +130,7 @@
       const skipRecentDays = skipRecent ? days : null;
       const result = await api({ action: 'preview', keywords: local.keywords, locationCode, languageCode, skipRecentDays });
       prepared = { ...local, ...result, locationCode, languageCode, skipRecentDays };
+      requestId = crypto.randomUUID();
     } catch (e) { message = (e as Error).message; }
     finally { busy = false; }
   }
@@ -130,14 +140,32 @@
     busy = true; message = '';
     try {
       const result = await api({ action: 'start', keywords: prepared.keywords, locationCode: prepared.locationCode, languageCode: prepared.languageCode,
-        skipRecentDays: prepared.skipRecentDays, confirmed: true, expectedToCheck: prepared.toCheck }, 60_000);
+        skipRecentDays: prepared.skipRecentDays, confirmed: true, expectedToCheck: prepared.toCheck, requestId }, 60_000);
+      if (destroyed) return;
       live = result.run; prepared = null; pollError = '';
       await goto(withParams((p) => {
         p.set('run', result.run.id); p.set('loc', String(result.run.locationCode)); p.set('lang', result.run.languageCode);
         for (const key of ['q', 'minVol', 'kdMax']) p.delete(key);
       }), { noScroll: true, keepFocus: true });
-    } catch (e) { message = (e as Error).message; }
+    } catch (e) {
+      message = (e as Error).message;
+      // The run may exist even though the answer was lost: show it with its Stop button.
+      if (!destroyed) await adoptCurrent();
+    }
     finally { busy = false; }
+  }
+
+  /** Picks up a run started elsewhere (another tab, a start whose answer was lost). */
+  async function adoptCurrent() {
+    try {
+      const response = await fetch('/keywords/api?action=current', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+      const result = await response.json().catch(() => ({}));
+      const current = response.ok ? (result.run as KeywordRunSummary | null) : null;
+      if (!destroyed && current?.state === 'running' && current.id !== live?.id) {
+        live = current;
+        await invalidate('app:keywords');
+      }
+    } catch { /* the regular poll reports a lost connection */ }
   }
 
   async function cancel() {
@@ -191,9 +219,13 @@
     if (data.configured && data.countriesStale) void loadCountries();
     const tick = setInterval(() => { clock = Date.now(); }, 1000);
     let stopped = false, timer: ReturnType<typeof setTimeout> | undefined;
+    let idlePolls = 0;
     async function poll() {
       const run = live;
-      if (run && run.state === 'running') {
+      if (!run || run.state !== 'running') {
+        // Every 10 s while idle: a run started in another tab gets its progress and Stop button here.
+        if (++idlePolls % 5 === 0) await adoptCurrent();
+      } else {
         try {
           const response = await fetch(`/keywords/api?action=run&id=${encodeURIComponent(run.id)}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
           const result = await response.json().catch(() => ({}));
@@ -208,7 +240,7 @@
       if (!stopped) timer = setTimeout(poll, 2000);
     }
     void poll();
-    return () => { stopped = true; clearTimeout(timer); clearInterval(tick); };
+    return () => { stopped = true; destroyed = true; clearTimeout(timer); clearInterval(tick); };
   });
 </script>
 
@@ -256,8 +288,8 @@
           {#if countriesBusy}<p class="text-xs text-ink-3" role="status">{t('Загружаем список стран DataForSEO')}</p>{/if}
           {#if countriesError}<p class="text-xs text-dn" role="alert">{t('Список стран не обновлён:')} {tx(countriesError)} <button type="button" class="text-acc hover:underline" onclick={loadCountries} disabled={countriesBusy}>{t('Повторить')}</button></p>{/if}
           <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-ink-2">
-            <label class="flex items-center gap-1.5"><input type="checkbox" class="accent-acc" bind:checked={skipRecent} onchange={() => { prepared = null; }} />{t('Пропустить ключи, проверенные за')}</label>
-            <input type="number" class="input h-6 w-14 px-1 text-right app-num" min="1" max="365" step="1" bind:value={recentDays} oninput={() => { prepared = null; }} disabled={!skipRecent} aria-label={t('Число дней')} />
+            <label class="flex items-center gap-1.5"><input type="checkbox" class="accent-acc" bind:checked={skipRecent} onchange={() => { prepared = null; }} disabled={busy} />{t('Пропустить ключи, проверенные за')}</label>
+            <input type="number" class="input h-6 w-14 px-1 text-right app-num" min="1" max="365" step="1" bind:value={recentDays} oninput={() => { prepared = null; }} disabled={busy || !skipRecent} aria-label={t('Число дней')} />
             <span>{t('дн.')}</span>
           </div>
           <button class="btn btn-sec justify-self-start" disabled={busy || !text.trim()}>{busy && !prepared ? t('Считаем запросы') : t('Подготовить запуск')}</button>
