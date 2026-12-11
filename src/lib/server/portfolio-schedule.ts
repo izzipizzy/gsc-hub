@@ -11,6 +11,7 @@
 import { db } from './db';
 import { portfolio } from './portfolio';
 import { refreshCurrentTop } from './portfolio-top';
+import { aiPortfolios } from './portfolio-ai';
 
 const DEFAULT_HOURS = 3;
 const STARTUP_DELAY_MS = 30_000;
@@ -32,6 +33,8 @@ function tick(): void {
   try {
     const database = db();
     portfolio.refreshNow(database);
+    // Web only: Discover and multimodal AI start on their first read.
+    aiPortfolios.web.refreshNow(database);
     refreshCurrentTop(database);
   } catch (e) {
     console.error('Portfolio schedule:', (e as Error).message);

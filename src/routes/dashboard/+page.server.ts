@@ -11,6 +11,8 @@ import { listHiddenSites } from '$lib/server/hidden';
 import { requireAdmin } from '$lib/server/guard';
 import { listSiteEvents, hostOfSite, toChartEvents } from '$lib/server/site-events';
 import { accountOptions, siteFilterContext } from '$lib/server/site-filters';
+import { aiCardOf, aiPeriods, aiPortfolios } from '$lib/server/portfolio-ai';
+import { slotKey } from '$lib/server/portfolio-store';
 
 const ALLOWED_COLS = [2, 4, 6] as const;
 type AllowedCols = (typeof ALLOWED_COLS)[number];
@@ -50,7 +52,13 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   const requestedPage = parsePage(url.searchParams.get('page'));
   const comparable = canCompare(days);
 
-  const { slots, accountErrors, status } = await portfolio.get(db(), { wait: false });
+  const [{ slots, accountErrors, status }, aiView] = await Promise.all([
+    portfolio.get(db(), { wait: false }),
+    // Web AI only: the card shows Search, the AI tab has the other types.
+    aiPortfolios.web.get(db(), { wait: false })
+  ]);
+  const aiSlots = new Map(aiView.slots.map((s) => [slotKey(s.site.accountId, s.site.siteUrl), s]));
+  const ai = aiPeriods(days);
   const hidden = new Set(listHiddenSites(db()));
   const favs = parseFavs(cookies.get(FAVS_COOKIE));
   const { startDate, endDate } = completedDayRange(days);
@@ -89,6 +97,21 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   const counts = { fav: 0, rest: 0, hidden: 0 };
   for (const r of rows) counts[r.group]++;
 
+  // AI over the visible (filtered, not hidden) sites. Partial while either
+  // snapshot has not read a site: such a site is left out, and said so.
+  const aiTotals = { clicks: 0, impressions: 0, overallClicks: 0, sites: 0, missing: 0 };
+  if (ai.current.coverage !== 'none') {
+    for (const r of rows) {
+      if (r.group === 'hidden') continue;
+      const card = aiCardOf(aiSlots.get(r.key), r.slot.value, ai);
+      if (!card || card.state !== 'ok' || card.overallClicks === null) { aiTotals.missing++; continue; }
+      aiTotals.sites++;
+      aiTotals.clicks += card.clicks;
+      aiTotals.impressions += card.impressions;
+      aiTotals.overallClicks += card.overallClicks;
+    }
+  }
+
   const paged = paginate(rows, requestedPage);
 
   // Per-site event markers (domain merges etc.) for the card sparklines, matched by
@@ -101,11 +124,12 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     arr.push(ev);
     eventsByHost.set(ev.siteHost, arr);
   }
-  const entries = paged.items.map(({ slot, group }) => {
+  const entries = paged.items.map(({ slot, group, key }) => {
     const e = breakdownOf(slot, days);
     return {
       ...e,
       group,
+      ai: aiCardOf(aiSlots.get(key), slot.value, ai),
       siteGroups: filters.groupsOf(e.siteUrl),
       events: toChartEvents(eventsByHost.get(hostOfSite(e.siteUrl)) ?? [], e.current.map((r) => r.date))
     };
@@ -129,7 +153,15 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     filter: filters.filter,
     groups: filters.groups,
     accounts: accountOptions(slots.map((s) => s.site)),
-    comparable
+    comparable,
+    aiSummary: {
+      coverage: ai.current.coverage,
+      startDate: ai.current.startDate,
+      endDate: ai.current.endDate,
+      ...aiTotals,
+      clickShare: aiTotals.overallClicks > 0 ? aiTotals.clicks / aiTotals.overallClicks : null,
+      cold: aiView.status.state === 'cold'
+    }
   };
 };
 

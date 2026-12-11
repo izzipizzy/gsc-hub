@@ -7,6 +7,11 @@ vi.mock('../src/lib/server/portfolio', async (original) => ({
   ...await original<typeof import('../src/lib/server/portfolio')>(),
   portfolio: { get }
 }));
+const { aiGet } = vi.hoisted(() => ({ aiGet: vi.fn() }));
+vi.mock('../src/lib/server/portfolio-ai', async (original) => ({
+  ...await original<typeof import('../src/lib/server/portfolio-ai')>(),
+  aiPortfolios: { web: { get: aiGet } }
+}));
 vi.mock('../src/lib/server/bing', async (original) => ({
   ...await original<typeof import('../src/lib/server/bing')>(),
   getBing: async () => ({ traffic: new Map(), queries: [] }),
@@ -25,7 +30,21 @@ function portfolioOf(n: number, clicks = (i: number) => 1) {
   return Array.from({ length: n }, (_, i) => slotOf(`sc-domain:s${String(i).padStart(3, '0')}.com`, [{ date: '2026-11-10', clicks: clicks(i), impressions: 10 }], i % 2 ? 'acc-b' : 'acc-a'));
 }
 
+function aiSlotOf(siteUrl: string, accountId: string, clicks: number) {
+  const start = '2026-05-18';
+  const days = 200;
+  const c = { clicks: new Int32Array(days), impressions: new Int32Array(days) };
+  const i = Math.round((Date.parse('2026-11-10') - Date.parse(start)) / 86400_000);
+  c.clicks[i] = clicks;
+  c.impressions[i] = clicks * 10;
+  return {
+    site: { siteUrl, permissionLevel: 'siteOwner', accountId, accountEmail: `${accountId}@x`, accountLabel: null },
+    value: { start, days, ai: c, overall: null }, error: null, fetchedAt: 1
+  };
+}
+
 beforeEach(() => {
+  aiGet.mockResolvedValue({ slots: [], accountErrors: [], status: readyStatus });
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   testDb = openDb(':memory:');
@@ -45,6 +64,19 @@ describe('/properties load', () => {
     }
     expect(new Set(seen).size).toBe(250);
     expect(seen).toEqual([...seen].sort());
+  });
+
+  it('adds web AI clicks and impressions per site and sorts by them, unread sites last', async () => {
+    get.mockResolvedValue({ slots: portfolioOf(3, () => 5), accountErrors: [], status: readyStatus });
+    aiGet.mockResolvedValue({
+      slots: [aiSlotOf('sc-domain:s000.com', 'acc-a', 1), aiSlotOf('sc-domain:s001.com', 'acc-b', 4)],
+      accountErrors: [], status: readyStatus
+    });
+    const r = await page('?days=7&sort=aiClicks&dir=desc');
+    expect(urls(r)).toEqual(['sc-domain:s001.com', 'sc-domain:s000.com', 'sc-domain:s002.com']);
+    expect(r.sites[0].ai).toMatchObject({ state: 'ok', clicks: 4, impressions: 40, clickShare: 0.8 });
+    expect(r.sites[2].ai).toMatchObject({ state: 'pending' });
+    expect(urls(await page('?days=7&sort=aiImpressions&dir=asc'))).toEqual(['sc-domain:s000.com', 'sc-domain:s001.com', 'sc-domain:s002.com']);
   });
 
   it('sorts the whole portfolio before paging', async () => {

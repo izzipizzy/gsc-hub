@@ -57,13 +57,16 @@ export interface StoreOptions {
   /** After a failed pass, how long before a read may start another. */
   errorRetryMs: number;
   now: () => number;
+  /** Which properties a pass covers. Default: websites and domains only. */
+  listSites: (db: Db, acc: AccountRow) => Promise<SiteRow[]>;
 }
 
 const DEFAULT_OPTIONS: StoreOptions = {
   ttlMs: 60 * 60 * 1000,
   coldWaitMs: 2_000,
   errorRetryMs: 60_000,
-  now: () => Date.now()
+  now: () => Date.now(),
+  listSites: listSitesForAccount
 };
 
 export const slotKey = (accountId: string, siteUrl: string) => `${accountId}|${siteUrl}`;
@@ -177,7 +180,7 @@ export class PortfolioStore<T> {
     // A pass means current site lists too: a property added in Search Console
     // should show up within one pass, not one pass after the list cache expires.
     for (const a of accounts) gscCacheInvalidate(`sites:${a.id}`);
-    const lists = await Promise.allSettled(accounts.map((a) => listSitesForAccount(db, a)));
+    const lists = await Promise.allSettled(accounts.map((a) => this.opts.listSites(db, a)));
     if (gen !== this.generation) return;
 
     const accountErrors: AccountError[] = [];

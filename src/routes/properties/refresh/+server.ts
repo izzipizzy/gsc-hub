@@ -4,6 +4,7 @@ import { requireAdmin } from '$lib/server/guard';
 import { gscCacheInvalidate } from '$lib/server/gsc-cache';
 import { portfolio } from '$lib/server/portfolio';
 import { invalidateTop } from '$lib/server/portfolio-top';
+import { invalidateAi } from '$lib/server/portfolio-ai';
 
 export const POST: RequestHandler = ({ locals }) => {
   requireAdmin(locals);
@@ -12,5 +13,6 @@ export const POST: RequestHandler = ({ locals }) => {
   gscCacheInvalidate();
   portfolio.invalidate();
   invalidateTop();
+  invalidateAi();
   throw redirect(303, '/properties');
 };

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AiSite from '$lib/components/AiSite.svelte';
   import PeriodPicker from '$lib/components/PeriodPicker.svelte';
   import { t, tx, plural, fmtNum, fmtPct, fmtDec, fmtDay, getLocale } from '$lib/i18n/index.svelte';
   import type { MessageKey } from '$lib/i18n/messages';
@@ -24,7 +25,7 @@
   const accQ = $derived(`acc=${encodeURIComponent(data.accId)}`);
   const daysHref = (d: number) => `${base}?${accQ}&days=${d}`;
 
-  type Tab = 'overview' | 'keywords' | 'cannibal' | 'ctr' | 'branded' | 'decay' | 'health';
+  type Tab = 'overview' | 'keywords' | 'cannibal' | 'ctr' | 'branded' | 'decay' | 'health' | 'ai';
   const TABS: { id: Tab; label: MessageKey }[] = [
     { id: 'overview', label: 'Обзор' },
     { id: 'keywords', label: 'Striking Distance' },
@@ -32,7 +33,8 @@
     { id: 'ctr', label: 'CTR-бенчмарк' },
     { id: 'branded', label: 'Брендовые' },
     { id: 'decay', label: 'Падение' },
-    { id: 'health', label: 'Здоровье' }
+    { id: 'health', label: 'Здоровье' },
+    { id: 'ai', label: 'AI' }
   ];
   let tab = $state<Tab>(untrack(() => data.viewSettings.tab as Tab));
   let strikingSort = $state<StrikingSortKey>(untrack(() => data.viewSettings.sort));
@@ -679,6 +681,9 @@
                 {/if}
               </div>
             </div>
+
+          {:else if tab === 'ai'}
+            <AiSite {base} {accQ} days={data.days} />
 
           {:else if tab === 'health'}
             <div class="flex items-center gap-2 border-b border-line px-3 py-2">

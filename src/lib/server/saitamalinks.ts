@@ -425,10 +425,13 @@ export class SaitamaClient {
    * Заказы, созданные через API любым ключом аккаунта, новые сверху. Только
    * ссылки-статьи: картинки, морды и индексатор хаб не покупает.
    */
-  async listOrders(maxPages = 10): Promise<SaitamaOrderListItem[]> {
-    const out: SaitamaOrderListItem[] = [];
+  async listOrders(maxPages = Infinity): Promise<SaitamaOrderListItem[]> {
+    const out = new Map<string, SaitamaOrderListItem>();
+    const visited = new Set<string>();
     let cursor: string | null = null;
     for (let page = 0; page < maxPages; page++) {
+      if (cursor && visited.has(cursor)) throw new Error('SaitamaLinks returned a repeated orders cursor');
+      if (cursor) visited.add(cursor);
       const q: string = cursor ? `?limit=100&cursor=${encodeURIComponent(cursor)}` : '?limit=100';
       const { data: d } = await this.request<{ orders?: Record<string, any>[]; next_cursor?: string | null }>(
         'GET',
@@ -436,7 +439,7 @@ export class SaitamaClient {
       );
       for (const o of d.orders ?? []) {
         if ((o.service ?? 'links') !== 'links') continue;
-        out.push({
+        out.set(String(o.order_id), {
           id: String(o.order_id),
           service: String(o.service ?? 'links'),
           status: saitamaStatus(o.status),
@@ -450,7 +453,7 @@ export class SaitamaClient {
       cursor = d.next_cursor ?? null;
       if (!cursor) break;
     }
-    return out;
+    return [...out.values()];
   }
 }
 

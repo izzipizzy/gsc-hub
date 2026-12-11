@@ -29,6 +29,22 @@ export interface SiteRow {
   accountId: string;
   accountEmail: string;
   accountLabel: string | null;
+  /** Set only for `sc-creator-profile:` properties (YouTube, Instagram, TikTok, X). */
+  platformProperty?: PlatformProperty;
+}
+
+export interface PlatformProperty {
+  platform: string;
+  handle?: string;
+}
+
+/**
+ * A creator profile on a platform, not a website. It has Search Console
+ * performance (and AI data) but no host, sitemaps, robots or URL inspection, so
+ * every domain scenario must stay away from it.
+ */
+export function isPlatformProperty(siteUrl: string): boolean {
+  return siteUrl.startsWith('sc-creator-profile:');
 }
 
 export interface SitesFanOut {
@@ -119,7 +135,11 @@ async function authorizedFetch(
   });
 }
 
-export async function listSitesForAccount(
+/**
+ * Every property of the account as sites.list returns it, platform profiles
+ * included. Domain features use listSitesForAccount instead.
+ */
+export async function listPropertiesForAccount(
   db: Db,
   acc: AccountRow
 ): Promise<SiteRow[]> {
@@ -135,16 +155,46 @@ export async function listSitesForAccount(
       throw new Error(`sites.list ${res.status}`);
     }
     const json = (await res.json()) as {
-      siteEntry?: { siteUrl: string; permissionLevel: string }[];
+      siteEntry?: { siteUrl: string; permissionLevel: string; platformProperty?: PlatformProperty }[];
     };
-    return (json.siteEntry ?? []).map((s) => ({
-      siteUrl: s.siteUrl,
-      permissionLevel: s.permissionLevel,
-      accountId: acc.id,
-      accountEmail: acc.email,
-      accountLabel: acc.label
-    }));
+    return (json.siteEntry ?? []).map((s) => {
+      const row: SiteRow = {
+        siteUrl: s.siteUrl,
+        permissionLevel: s.permissionLevel,
+        accountId: acc.id,
+        accountEmail: acc.email,
+        accountLabel: acc.label
+      };
+      if (isPlatformProperty(s.siteUrl)) {
+        row.platformProperty = {
+          platform: s.platformProperty?.platform ?? platformFromUrl(s.siteUrl),
+          ...(s.platformProperty?.handle ? { handle: s.platformProperty.handle } : {})
+        };
+      }
+      return row;
+    });
   });
+}
+
+function platformFromUrl(siteUrl: string): string {
+  const host = siteUrl.slice('sc-creator-profile:'.length).split('/')[0].toLowerCase();
+  if (host.includes('youtube')) return 'youtube';
+  if (host.includes('instagram')) return 'instagram';
+  if (host.includes('tiktok')) return 'tiktok';
+  if (host === 'x.com' || host.includes('twitter')) return 'x';
+  return host || 'unknown';
+}
+
+/**
+ * Website and domain properties only. Sitemaps, indexing, host matching and the
+ * rest of the domain scenarios read this list, so a platform profile can never
+ * reach them.
+ */
+export async function listSitesForAccount(
+  db: Db,
+  acc: AccountRow
+): Promise<SiteRow[]> {
+  return (await listPropertiesForAccount(db, acc)).filter((s) => !isPlatformProperty(s.siteUrl));
 }
 
 export async function listSitesForAllAccounts(db: Db): Promise<SitesFanOut> {
@@ -181,10 +231,18 @@ export interface DimensionFilterGroup {
   filters: DimensionFilter[];
 }
 
+/** Search Console's `type` (the old `searchType`). */
+export type SearchType = 'web' | 'image' | 'video' | 'news' | 'discover' | 'googleNews' | 'webMultimodal';
+/** `overall` is the default and includes generative AI features. */
+export type SearchScope = 'overall' | 'generativeAi';
+
 export interface SearchAnalyticsBody {
   startDate: string;
   endDate: string;
   dimensions: string[];
+  type?: SearchType;
+  scope?: SearchScope;
+  aggregationType?: 'auto' | 'byPage' | 'byProperty';
   rowLimit?: number;
   startRow?: number;
   dimensionFilterGroups?: DimensionFilterGroup[];
@@ -236,6 +294,92 @@ export async function searchAnalyticsUncached(
   }
   const json = (await res.json()) as { rows?: SearchAnalyticsRow[] };
   return json.rows ?? [];
+}
+
+// ── Generative AI performance (scope=generativeAi) ──
+//
+// Checked against the live API on 2026-12-09: allowed for web, webMultimodal
+// and discover only; rows carry clicks, impressions and ctr, never position;
+// grouping by query or searchAppearance and filtering by query are 400s.
+// Before AI_HISTORY_START the answer is an empty 200 — the same shape as "no AI
+// impressions", so the history boundary is decided here by date, not by the API.
+
+export const AI_HISTORY_START = '2026-05-18';
+export const AI_SEARCH_TYPES = ['web', 'webMultimodal', 'discover'] as const;
+export type AiSearchType = (typeof AI_SEARCH_TYPES)[number];
+export type AiDimension = 'date' | 'page' | 'country' | 'device';
+
+export function parseAiType(raw: string | null | undefined): AiSearchType {
+  return (AI_SEARCH_TYPES as readonly string[]).includes(raw ?? '') ? (raw as AiSearchType) : 'web';
+}
+
+export interface AiRow {
+  keys: string[];
+  clicks: number;
+  impressions: number;
+  ctr: number;
+}
+
+export interface AiQueryBody {
+  startDate: string;
+  endDate: string;
+  type: AiSearchType;
+  /** No query or searchAppearance: the API refuses both for generative AI. */
+  dimensions?: AiDimension[];
+  rowLimit?: number;
+  startRow?: number;
+  filters?: { dimension: 'page' | 'country' | 'device'; operator?: DimensionFilter['operator']; expression: string }[];
+}
+
+function aiPayload(body: AiQueryBody): SearchAnalyticsBody {
+  const dims = body.dimensions ?? [];
+  return {
+    startDate: body.startDate,
+    endDate: body.endDate,
+    type: body.type,
+    scope: 'generativeAi',
+    dimensions: dims,
+    // Totals come from the property-level aggregate: a page-level sum counts a
+    // little more (7825 vs 7747 impressions on the probe), and Search Console's
+    // own report shows the property figure. Discover does not take byProperty.
+    ...(body.type === 'discover' || dims.includes('page') || body.filters?.some((f) => f.dimension === 'page') ? {} : { aggregationType: 'byProperty' as const }),
+    ...(body.rowLimit ? { rowLimit: body.rowLimit } : {}),
+    ...(body.startRow ? { startRow: body.startRow } : {}),
+    ...(body.filters?.length ? { dimensionFilterGroups: [{ filters: body.filters }] } : {}),
+    dataState: 'all'
+  };
+}
+
+/** Discover answers "no data" with an all-zero row, web with no rows: one shape here. */
+function aiRows(rows: SearchAnalyticsRow[]): AiRow[] {
+  return rows
+    .filter((r) => r.impressions > 0 || r.clicks > 0)
+    .map((r) => ({ keys: r.keys ?? [], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr }));
+}
+
+/** Generative AI rows through the 60-minute response cache (key includes scope and type). */
+export async function searchAnalyticsAi(db: Db, acc: AccountRow, siteUrl: string, body: AiQueryBody): Promise<AiRow[]> {
+  return aiRows(await searchAnalyticsQuery(db, acc, siteUrl, aiPayload(body)));
+}
+
+/** The same without the response cache — for the AI portfolio snapshot. */
+export async function searchAnalyticsAiUncached(db: Db, acc: AccountRow, siteUrl: string, body: AiQueryBody): Promise<AiRow[]> {
+  return aiRows(await searchAnalyticsUncached(db, acc, siteUrl, aiPayload(body)));
+}
+
+/**
+ * Overall rows of one search type, the denominator of every AI share. Same
+ * type and window as the AI request it is compared with — never web overall
+ * against Discover AI.
+ */
+export async function searchAnalyticsOverall(
+  db: Db, acc: AccountRow, siteUrl: string, body: AiQueryBody, cached = true
+): Promise<AiRow[]> {
+  const payload: SearchAnalyticsBody = { ...aiPayload(body), scope: 'overall' };
+  const rows = cached
+    ? await searchAnalyticsQuery(db, acc, siteUrl, payload)
+    : await searchAnalyticsUncached(db, acc, siteUrl, payload);
+  return aiRows(rows);
 }
 
 // Deterministic key for a cache entry: the whole body, nested filters

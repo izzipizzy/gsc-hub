@@ -140,9 +140,9 @@ export const load: PageServerLoad = async ({ locals }) => {
     // Индексацию сервис отдаёт только построчно, в позициях заказа, поэтому
     // сводку по заказу собираем из его строк. Не ответил - колонка пустая,
     // страница от этого не падает.
-    const indexing = await Promise.all(
+    const details = await Promise.all(
       tasks.map((t) =>
-        t.order ? client.order(t.order.id).then((o) => indexingSummary(o.rows)).catch(() => null) : null
+        t.order ? client.order(t.order.id).then((o) => ({ createdAt: o.order.createdAt, indexing: indexingSummary(o.rows) })).catch(() => null) : null
       )
     );
 
@@ -153,7 +153,7 @@ export const load: PageServerLoad = async ({ locals }) => {
         code: t.code ?? null,
         name: t.name ?? null,
         type: t.type,
-        createdAt: t.createdAt ?? null,
+        createdAt: details[i]?.createdAt ?? t.order?.createdAt ?? t.createdAt ?? null,
         rowCount: t.rowCount,
         placementCount: t.placementCount,
         order: t.order
@@ -167,7 +167,7 @@ export const load: PageServerLoad = async ({ locals }) => {
               trashed: !!t.order.lifecycle?.trashedAt
             }
           : null,
-        indexing: indexing[i]
+        indexing: details[i]?.indexing ?? null
       })
     );
   }
@@ -176,10 +176,10 @@ export const load: PageServerLoad = async ({ locals }) => {
   // хаба, а статус читаем живьём по каждому.
   const purchases = listPurchases(database);
   const client369 = cachedMagic369Client(database, false, true);
-  const by369 = new Map<string, { createdAt: number; hosts: Set<string>; briefs: number }>();
+  const by369 = new Map<string, { createdAt: number; hosts: Set<string>; briefs: number; service: 'links' | 'posts' }>();
   for (const p of purchases) {
     if (p.provider !== PROVIDER_MAGIC369) continue;
-    const e = by369.get(p.orderId) ?? { createdAt: p.createdAt, hosts: new Set<string>(), briefs: 0 };
+    const e = by369.get(p.orderId) ?? { createdAt: p.createdAt, hosts: new Set<string>(), briefs: 0, service: p.service ?? 'posts' };
     e.createdAt = Math.min(e.createdAt, p.createdAt);
     e.hosts.add(p.siteHost);
     e.briefs++;
@@ -197,7 +197,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       id,
       code: id.slice(0, 8),
       name: [...h.hosts].join(', '),
-      type: 'posts',
+      type: o?.service ?? h.service,
       createdAt: o?.createdAt ?? new Date(h.createdAt).toISOString(),
       rowCount: h.briefs,
       placementCount: o?.progress.total ?? 0,

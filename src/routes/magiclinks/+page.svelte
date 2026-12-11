@@ -1,13 +1,16 @@
 <script lang="ts">
   import { t, tx, plural, fmtNum, fmtPct, fmtDec, fmtDay, getLocale } from '$lib/i18n/index.svelte';
-  import { isoDate, dateTime, clock } from '$lib/utils/time';
+  import { dateTime } from '$lib/utils/time';
   import BacklinkPulse from '$lib/components/BacklinkPulse.svelte';
   import type { BacklinkDashboard } from '$lib/server/backlink-snapshots';
   import BacklinkRunner from '$lib/components/BacklinkRunner.svelte';
   import BacklinkSummary from '$lib/components/BacklinkSummary.svelte';
   import { FIELDLINK_SIGNUP_URL, MAGIC369_CONTACT } from '$lib/utils/magiclinks-signup';
   import type { PageData, ActionData } from './$types';
-  import { invalidateAll } from '$app/navigation';
+  import MagicLinksExport from '$lib/components/MagicLinksExport.svelte';
+  import { inOrderPeriod, lastOrderWeek, orderTime } from '$lib/utils/magiclinks-dates';
+  import { page } from '$app/state';
+  import { invalidateAll, goto } from '$app/navigation';
   import { onDestroy } from 'svelte';
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -17,7 +20,22 @@
   const credits = (minor: number | null | undefined) =>
     minor === null || minor === undefined ? '—' : (minor / 100).toFixed(2);
 
-  const fmt = (iso: string | null) => (iso ? iso.replace('T', ' ').slice(0, 16) : '—');
+  const from = $derived(page.url.searchParams.get('from') ?? '');
+  const to = $derived(page.url.searchParams.get('to') ?? '');
+  const reversed = $derived(!!from && !!to && from > to);
+  const filtered = $derived(data.orders.filter((row) => inOrderPeriod(row.createdAt, from, to)));
+  function setPeriod(from: string, to: string) {
+    const url = new URL(page.url);
+    for (const [key, value] of [['from', from], ['to', to]]) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    void goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+  }
+  function selectWeek() {
+    const week = lastOrderWeek();
+    setPeriod(week.from, week.to);
+  }
 
   const badge = (status: string) =>
     status === 'completed'
@@ -101,10 +119,27 @@
           <p class="text-xs text-ink-3">{t('Автопроверка раз в неделю. Можно проверить все ссылки, отдельный заказ или публикацию вручную. Проверяем HTML без JavaScript.')}</p>
         </div>
       </section>
-      {#if data.configured || data.orders.length > 0}
+      {#if data.configured || data.m369.configured || data.sl.configured || data.orders.length > 0}
         <section class="pane">
-          <div class="pane-head">{t('Заказы')} <span class="aside app-num">{data.orders.length}</span></div>
-          {#if data.orders.length === 0}
+          <div class="pane-head">{t('Заказы')} <span class="aside app-num">{filtered.length}</span></div>
+          <div class="pane-body flex flex-wrap items-end gap-2 border-b border-line-soft">
+            <label class="flex flex-col gap-1 text-xs text-ink-2">{t('Дата заказа с (МСК)')}
+              <input class="input app-num" type="date" value={from} onchange={(e) => setPeriod(e.currentTarget.value, to)} />
+            </label>
+            <label class="flex flex-col gap-1 text-xs text-ink-2">{t('По дату включительно')}
+              <input class="input app-num" type="date" value={to} onchange={(e) => setPeriod(from, e.currentTarget.value)} />
+            </label>
+            <button type="button" class="btn btn-sec btn-sm" onclick={selectWeek}>{t('Последние 7 дней')}</button>
+            {#if from || to}
+              <button type="button" class="btn btn-sec btn-sm" onclick={() => setPeriod('', '')}>{t('Сбросить')}</button>
+            {/if}
+            <MagicLinksExport orders={filtered} {from} {to} disabled={reversed} />
+          </div>
+          {#if reversed}
+            <p class="pane-body text-xs text-dn" role="alert">{t('Начальная дата позже конечной.')}</p>
+          {:else if !filtered.length && data.orders.length}
+            <p class="pane-body text-xs text-ink-3">{t('За выбранный период заказов нет.')}</p>
+          {:else if data.orders.length === 0}
             <p class="pane-body text-[12.5px] text-ink-3">
               {data.error ? t('Список не загрузился.') : t('Заказов пока нет.')}
             </p>
@@ -118,7 +153,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                  {#each data.orders as it (it.provider + it.id)}
+                  {#each filtered as it (it.provider + it.id)}
                     <tr>
                       <td>
                         <div class="pii font-medium text-ink">{it.name ?? it.code ?? it.id}</div>
@@ -161,7 +196,7 @@
                         {/if}
                       </td>
                       <td><BacklinkSummary summary={it.backlinks} /></td>
-                      <td class="app-num whitespace-nowrap text-ink-3">{fmt(it.createdAt)}</td>
+                      <td class="app-num whitespace-nowrap text-ink-3">{orderTime(it.createdAt) || '—'}</td>
                       <td class="text-right">
                         {#if it.order}
                           <a class="btn btn-sec btn-sm" href="/magiclinks/{it.order.id}">{t('позиции')} <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4"/></svg></a>

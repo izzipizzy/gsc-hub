@@ -230,6 +230,26 @@
   </div>
 {/snippet}
 
+{#snippet aiCell(a: NonNullable<Entry['ai']>)}
+  <div class="flex min-w-0 flex-col" title={t('Клики из AI Overviews и AI Mode и их доля во всех кликах сайта за тот же период')}>
+    <span class="text-[10px] font-medium uppercase tracking-wider text-ink-3">AI</span>
+    <span class="flex items-center gap-1 whitespace-nowrap">
+      {#if a.state === 'ok'}
+        <span class="pii app-num font-semibold text-ink">{fmtK(a.clicks)}</span>
+        {#if a.clickShare !== null}<span class="app-num text-[11px] text-ink-3">{fmtPct(a.clickShare, 0)}</span>{/if}
+        {#if a.clicksDelta !== null && Math.round(a.clicksDelta * 100) !== 0}
+          {@const d = Math.round(a.clicksDelta * 100)}
+          <span class="pii chip {d > 0 ? 'chip-up' : 'chip-dn'}">{d > 0 ? '+' : '−'}{Math.abs(d)}%</span>
+        {/if}
+      {:else if a.state === 'error'}
+        <span class="text-[11px] text-ink-3">{t('ошибка')}</span>
+      {:else}
+        <span class="loading text-[11px] text-ink-3">…</span>
+      {/if}
+    </span>
+  </div>
+{/snippet}
+
 {#snippet siteCard(e: Entry, uid: string, dim = false)}
   {@const dC = pctDelta(e.currentTotals.clicks, e.previousTotals.clicks)}
   {@const dI = pctDelta(e.currentTotals.impressions, e.previousTotals.impressions)}
@@ -322,6 +342,9 @@
         {/if}
         {#if showPos}
           {@render metricCell(t('Поз.'), fmtPos(e.currentTotals.position), pctDelta(e.currentTotals.position, e.previousTotals.position), true)}
+        {/if}
+        {#if e.ai}
+          {@render aiCell(e.ai)}
         {/if}
       </div>
       <div class="-mr-1.5 flex shrink-0 items-center">
@@ -476,6 +499,34 @@
       <div class="loading text-[11px]">{t('Загрузка…')}</div>
     {/if}
   </section>
+
+  {#if data.aiSummary.coverage !== 'none'}
+    {@const a = data.aiSummary}
+    <section class="pane mb-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 px-3 py-2">
+      <div class="stat-label">
+        {t('AI за период')}<span class="app-num normal-case tracking-normal"> · {fmtDay(a.startDate)} – {fmtDay(a.endDate)}</span>
+      </div>
+      {#if a.cold && a.sites === 0}
+        <div class="loading text-[11px]">{t('Загрузка…')}</div>
+      {:else}
+        <div class="stat">
+          <span class="stat-label">{t('AI-клики')}</span>
+          <span class="stat-value pii">{num(a.clicks)}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">{t('AI-показы')}</span>
+          <span class="stat-value pii">{num(a.impressions)}</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">{t('Доля AI в кликах')}</span>
+          <span class="stat-value pii">{a.clickShare === null ? '—' : fmtPct(a.clickShare)}</span>
+        </div>
+        {#if a.coverage === 'partial'}<span class="text-[11px] text-ink-3">{t('AI-данные есть с 18 мая 2026')}</span>{/if}
+        {#if a.missing > 0}<span class="text-[11px] text-ink-3">{t('без {n} сайтов: ещё читаются или ошибка', { n: a.missing })}</span>{/if}
+      {/if}
+      <a class="link ml-auto text-[12px]" href="/properties/striking?tab=ai&days={data.days}">{t('Подробнее в Портфеле')}</a>
+    </section>
+  {/if}
 
   {#if data.errors.length > 0}
     <div class="app-errors">

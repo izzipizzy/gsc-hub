@@ -10,7 +10,7 @@ export interface SiteViewSettings {
   tab: string;
 }
 const DEFAULTS: SiteViewSettings = { days: 28, geo: '', sort: 'impressions', dir: 'desc', tab: 'overview' };
-const TABS = ['overview', 'keywords', 'cannibal', 'ctr', 'branded', 'decay', 'health'];
+const TABS = ['overview', 'keywords', 'cannibal', 'ctr', 'branded', 'decay', 'health', 'ai'];
 
 export function getSiteViewSettings(db: Db, site: string): SiteViewSettings {
   const row = db.prepare('SELECT settings FROM site_view_settings WHERE site_host = ?').get(siteHostname(site)) as { settings: string } | undefined;

@@ -1146,6 +1146,12 @@
                 <th class="num">
                   <a class="sort-th" href={sortHref('position', data.sort, data.dir, data.days)}>{t('Ср. поз.')}<SortCaret dir={sortIndicator('position', data.sort, data.dir)} /></a>
                 </th>
+                <th class="num hidden sm:table-cell" title={t('Клики из AI Overviews и AI Mode за тот же период; данные есть с 18 мая 2026')}>
+                  <a class="sort-th" href={sortHref('aiClicks', data.sort, data.dir, data.days)}>{t('AI клики')}<SortCaret dir={sortIndicator('aiClicks', data.sort, data.dir)} /></a>
+                </th>
+                <th class="num hidden md:table-cell" title={t('Показы в AI Overviews и AI Mode за тот же период; данные есть с 18 мая 2026')}>
+                  <a class="sort-th" href={sortHref('aiImpressions', data.sort, data.dir, data.days)}>{t('AI показы')}<SortCaret dir={sortIndicator('aiImpressions', data.sort, data.dir)} /></a>
+                </th>
                 <th class="num hidden lg:table-cell" title={t('Дата создания сайта (таблица site_dates, заполняется внешним импортом)')}>
                   <a class="sort-th" href={sortHref('date', data.sort, data.dir, data.days)}>{t('Создан')}<SortCaret dir={sortIndicator('date', data.sort, data.dir)} /></a>
                 </th>
@@ -1236,6 +1242,16 @@
                       <span class="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-dn align-middle" title={s.summaryError ?? 'error'}></span>—
                     </td>
                   {/if}
+                  {#if s.ai?.state === 'ok'}
+                    <td class="num app-num pii hidden sm:table-cell" title={s.ai.clickShare !== null ? t('{p} всех кликов сайта', { p: fmtPct(s.ai.clickShare) }) : ''}>{fmtNum(s.ai.clicks)}</td>
+                    <td class="num app-num pii hidden md:table-cell">{fmtNum(s.ai.impressions)}</td>
+                  {:else if s.ai}
+                    <td class="num app-num hidden text-ink-4 sm:table-cell" title={s.ai.state === 'error' ? t('ошибка') : t('загрузка…')}>{s.ai.state === 'error' ? '—' : '…'}</td>
+                    <td class="num app-num hidden text-ink-4 md:table-cell">{s.ai.state === 'error' ? '—' : '…'}</td>
+                  {:else}
+                    <td class="num app-num hidden text-ink-4 sm:table-cell" title={t('Период раньше 18 мая 2026 — AI-данных нет')}>—</td>
+                    <td class="num app-num hidden text-ink-4 md:table-cell">—</td>
+                  {/if}
                   <td class="num app-num hidden whitespace-nowrap text-ink-3 lg:table-cell" title={t('Дата создания сайта')}>{fmtDate(s.createdAt)}</td>
                   <td class="num app-num hidden md:table-cell {s.bing ? '' : 'text-ink-4'}" title={t('Bing · последние ~2 недели')}>{s.bing ? fmtNum(s.bing.clicks) : '—'}</td>
                   <td class="num app-num hidden md:table-cell {s.bing ? '' : 'text-ink-4'}" title={t('Bing · последние ~2 недели')}>{s.bing ? fmtNum(s.bing.impressions) : '—'}</td>
@@ -1306,7 +1322,7 @@
                 </tr>
                 {#if expanded}
                   <tr class="bg-sunk hover:bg-sunk">
-                    <td class="px-3 py-3" colspan="12">
+                    <td class="px-3 py-3" colspan="14">
                       {#if inspectState.kind === 'loading'}
                         <p class="loading">{t('Проверяем {n} главных URL (URL Inspection API, ~3–5 с)…', { n: inspectState.total })}</p>
                       {:else if inspectState.kind === 'error'}

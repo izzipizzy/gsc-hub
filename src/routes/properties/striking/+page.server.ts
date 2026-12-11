@@ -31,7 +31,7 @@ interface SiteTag {
   accountId: string;
 }
 
-const TABS = ['striking', 'cannibal', 'ctr', 'branded', 'decay'] as const;
+const TABS = ['striking', 'cannibal', 'ctr', 'branded', 'decay', 'ai'] as const;
 
 // In-memory TTL cache of the portfolio fan-out, keyed by period. Keeps GSC data out of the DB
 // (only tokens live there) while making repeat loads / period switches instant. Cleared on restart.

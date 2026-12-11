@@ -5,6 +5,54 @@ All notable changes to this project are documented here. Format loosely follows
 
 Русская версия — [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## [0.14.0] - 2026-12-11
+
+### How to update / Как обновиться
+
+Back up SQLite, then:
+
+```bash
+git pull --ff-only
+docker compose up -d --build
+```
+
+No new tables, settings or Google scopes. Nothing to configure.
+
+### Added
+
+- **Generative AI performance.** Search Console's API now reports clicks and
+  impressions from AI Overviews and AI Mode (`scope=generativeAi`). A new
+  **AI** tab in the portfolio (`/properties/striking`) and on each site page
+  shows AI clicks, impressions and CTR, their share of all traffic of the
+  same search type over the same window, the change against the previous
+  period, a daily chart, top pages, countries and devices, with CSV export.
+  Search types: web, web multimodal and Discover. Google keeps this data from
+  18 May 2026 onward; earlier dates are shown as "before history", not as
+  zero. The API gives no position and no queries for AI traffic.
+- **AI on Dashboard and Sites.** Each dashboard card shows web AI clicks, their
+  share of the site's clicks and the change against the previous period; a
+  line under Today sums AI over the visible sites and links to the AI tab.
+  Sites (`/properties`) gets sortable **AI clicks** and **AI impressions**
+  columns. Both read the AI snapshot without waiting: sites not read yet are
+  counted and left out (or sorted to the bottom) until the pass reaches them.
+  The scheduled refresh keeps the web AI snapshot fresh; Discover and
+  multimodal start on first open.
+- Creator profiles (`sc-creator-profile:` for YouTube, Instagram, TikTok, X)
+  appear in the AI tab as a separate list. Elsewhere they are left out, so
+  sitemaps, indexing, hosts and groups never see them.
+- **MagicLinks orders by date and CSV of published links.** The order list on
+  `/magiclinks` filters by a date range, and **Export** collects the published
+  links of every order in the range into one CSV.
+- **Striking filters are remembered** (countries included) and gain a filter
+  by last purchase: bought in the last 7 or 30 days, last bought on or before a date
+  (nothing since), or never bought.
+
+### Changed
+
+- Dependencies: minor and patch updates (Svelte 5.60, Vite 8.4, Vitest 5.1,
+  pnpm 12.29). SvelteKit 3, adapter-node 6 and TypeScript 7 are not taken
+  yet: `@auth/sveltekit` and `svelte-check` do not support them.
+
 ## [0.13.0] - 2026-11-30
 
 ### How to update / Как обновиться

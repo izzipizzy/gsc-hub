@@ -12,8 +12,10 @@ import { requireAdmin } from '$lib/server/guard';
 import { matchesSiteDomain } from '$lib/utils/site';
 import { paginate, parsePage } from '$lib/utils/paging';
 import { accountOptions, siteFilterContext } from '$lib/server/site-filters';
+import { aiCardOf, aiPeriods, aiPortfolios, type AiCard } from '$lib/server/portfolio-ai';
+import { slotKey } from '$lib/server/portfolio-store';
 
-const SORT_FIELDS = ['clicks', 'impressions', 'ctr', 'position', 'site', 'account', 'date'] as const;
+const SORT_FIELDS = ['clicks', 'impressions', 'ctr', 'position', 'site', 'account', 'date', 'aiClicks', 'aiImpressions'] as const;
 type SortField = (typeof SORT_FIELDS)[number];
 type SortDir = 'asc' | 'desc';
 
@@ -32,9 +34,18 @@ function parseDir(raw: string | null): SortDir {
   return raw === 'asc' ? 'asc' : 'desc';
 }
 
-type SiteWithMeta = SiteRow & SummaryOf & { createdAt: number | null };
+type SiteWithMeta = SiteRow & SummaryOf & { createdAt: number | null; ai: AiCard | null };
 
 function compareField(a: SiteWithMeta, b: SiteWithMeta, field: SortField, dir: SortDir): number {
+  // AI: sites whose AI numbers are not read yet (or failed) go to the bottom.
+  if (field === 'aiClicks' || field === 'aiImpressions') {
+    const ok = (s: SiteWithMeta) => s.ai !== null && s.ai.state === 'ok';
+    if (!ok(a) && !ok(b)) return 0;
+    if (!ok(a)) return 1;
+    if (!ok(b)) return -1;
+    const k = field === 'aiClicks' ? 'clicks' : 'impressions';
+    return dir === 'asc' ? a.ai![k] - b.ai![k] : b.ai![k] - a.ai![k];
+  }
   // Sites with no known creation date always go to the bottom.
   if (field === 'date') {
     if (a.createdAt === null && b.createdAt === null) return 0;
@@ -79,10 +90,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   const showHidden = url.searchParams.get('hidden') === '1';
   const requestedPage = parsePage(url.searchParams.get('page'));
 
-  const [{ slots, accountErrors, status }, bing] = await Promise.all([
+  const [{ slots, accountErrors, status }, bing, aiView] = await Promise.all([
     portfolio.get(db(), { wait: false }),
-    getBingWithin(2_000)
+    getBingWithin(2_000),
+    // Web AI (AI Overviews + AI Mode); the other types live in the AI tab.
+    aiPortfolios.web.get(db(), { wait: false })
   ]);
+  const aiSlots = new Map(aiView.slots.map((s) => [slotKey(s.site.accountId, s.site.siteUrl), s]));
+  const ai = aiPeriods(days);
   const hidden = new Set(listHiddenSites(db()));
   const keyOf = (s: { accountId: string; siteUrl: string }) => `${s.accountId}|${s.siteUrl}`;
   const filters = siteFilterContext(db(), url);
@@ -116,7 +131,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     }
     if (isHidden && !showHidden) continue;
     if (!matchesSiteDomain(s.siteUrl, q)) continue;
-    sites.push({ ...s, ...summary, createdAt: siteDates.get(siteToHost(s.siteUrl)) ?? null });
+    sites.push({ ...s, ...summary, createdAt: siteDates.get(siteToHost(s.siteUrl)) ?? null, ai: aiCardOf(aiSlots.get(keyOf(s)), slot.value, ai) });
   }
   sites.sort((a, b) => compareSites(a, b, sort, dir));
   const paged = paginate(sites, requestedPage);

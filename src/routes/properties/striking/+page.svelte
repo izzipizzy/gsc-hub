@@ -4,10 +4,12 @@
   import type { MessageKey } from '$lib/i18n/messages';
   import { isoDate, dateTime, clock } from '$lib/utils/time';
   import SortCaret from '$lib/components/SortCaret.svelte';
-  import { goto, replaceState } from '$app/navigation';
+  import { replaceState } from '$app/navigation';
+  import { onMount } from 'svelte';
   import { displaySite, siteHref } from '$lib/utils/site';
   import type { PageData } from './$types';
   import BuyLinks from '$lib/components/BuyLinks.svelte';
+  import AiPortfolio from '$lib/components/AiPortfolio.svelte';
   import LiveStamp from '$lib/components/LiveStamp.svelte';
   import { invalidateAll } from '$app/navigation';
 
@@ -33,7 +35,6 @@
       decay = null;
       decayErr = null;
       idx = new Map();
-      selectedCountries = new Set();
     }
   });
 
@@ -48,13 +49,14 @@
     `/properties/${encodeURIComponent(r.siteUrl)}?acc=${encodeURIComponent(r.accountId)}`;
 
 
-  type Tab = 'striking' | 'cannibal' | 'ctr' | 'branded' | 'decay';
+  type Tab = 'striking' | 'cannibal' | 'ctr' | 'branded' | 'decay' | 'ai';
   const TABS: { id: Tab; label: MessageKey }[] = [
     { id: 'striking', label: 'Striking Distance' },
     { id: 'cannibal', label: 'Каннибализация' },
     { id: 'ctr', label: 'CTR-бенчмарк' },
     { id: 'branded', label: 'Брендовые' },
-    { id: 'decay', label: 'Падение' }
+    { id: 'decay', label: 'Падение' },
+    { id: 'ai', label: 'AI' }
   ];
   let tab = $state<Tab>(data.initialTab as Tab);
 
@@ -86,11 +88,36 @@
     });
   });
 
-  // ── Striking: country filter (empty set = all) ──
+  const filterStorageKey = 'gsc-hub:striking-filters';
+  const purchaseModes = ['all', '7', '30', 'before', 'never'] as const;
+  type PurchaseMode = (typeof purchaseModes)[number];
   let selectedCountries = $state<Set<string>>(new Set());
+  let purchaseMode = $state<PurchaseMode>('all');
+  let purchaseDate = $state('');
+  let filtersLoaded = $state(false);
+  onMount(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(filterStorageKey) ?? '{}');
+      if (Array.isArray(saved?.countries)) {
+        selectedCountries = new Set(saved.countries.filter((c: unknown) => typeof c === 'string'));
+      }
+      if (purchaseModes.includes(saved?.mode)) purchaseMode = saved.mode;
+      if (typeof saved?.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.date)) purchaseDate = saved.date;
+    } catch { /* Storage can be unavailable. */ }
+    filtersLoaded = true;
+  });
+  $effect(() => {
+    if (!filtersLoaded) return;
+    try {
+      localStorage.setItem(filterStorageKey, JSON.stringify({
+        countries: [...selectedCountries], mode: purchaseMode, date: purchaseDate
+      }));
+    } catch { /* Filters still work in memory. */ }
+  });
   const availableCountries = $derived.by(() => {
     const counts = new Map<string, number>();
     for (const r of pf?.striking ?? []) if (r.country) counts.set(r.country, (counts.get(r.country) ?? 0) + 1);
+    for (const c of selectedCountries) if (!counts.has(c)) counts.set(c, 0);
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
   });
   function toggleCountry(c: string) {
@@ -98,21 +125,6 @@
     next.has(c) ? next.delete(c) : next.add(c);
     selectedCountries = next;
   }
-  const filteredStriking = $derived(
-    selectedCountries.size === 0
-      ? sortedStriking
-      : sortedStriking.filter((r) => selectedCountries.has(r.country))
-  );
-  // 100 rows at a time, like /properties: up to 500 rows of checkbox + links
-  // made the table the slowest thing on the page.
-  const STRIKING_STEP = 100;
-  let strikingLimit = $state(STRIKING_STEP);
-  $effect(() => {
-    void filteredStriking;
-    strikingLimit = STRIKING_STEP;
-  });
-  const visibleStriking = $derived(filteredStriking.slice(0, strikingLimit));
-
   // Refresh promises fresh numbers: drop the hour-long cache, then reload.
   let refreshing = $state(false);
   async function refresh() {
@@ -171,8 +183,32 @@
   });
 
   const boughtFor = (r: BuyableRow) => purchases[pairKey(r)];
+  const filteredStriking = $derived.by(() => {
+    const today = new Date();
+    const days = purchaseMode === '30' ? 30 : 7;
+    const first = new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1);
+    return sortedStriking.filter((row) => {
+      if (selectedCountries.size && !selectedCountries.has(row.country)) return false;
+      if (purchaseMode === 'all') return true;
+      const purchase = boughtFor(row);
+      if (purchaseMode === 'never') return !purchase;
+      if (!purchase) return false;
+      if (purchaseMode === 'before') return !!purchaseDate && isoDate(purchase.lastAt) <= purchaseDate;
+      return purchase.lastAt >= first.getTime() && purchase.lastAt <= today.getTime();
+    });
+  });
   const dayfmt = (ms: number) =>
     isoDate(ms);
+
+  // 100 rows at a time, like /properties: up to 500 rows of checkbox + links
+  // made the table the slowest thing on the page.
+  const STRIKING_STEP = 100;
+  let strikingLimit = $state(STRIKING_STEP);
+  $effect(() => {
+    void filteredStriking;
+    strikingLimit = STRIKING_STEP;
+  });
+  const visibleStriking = $derived(filteredStriking.slice(0, strikingLimit));
 
   function toggleRow(r: BuyableRow) {
     const k = pairKey(r);
@@ -183,8 +219,9 @@
 
   // Выделяем то, что видно после фильтра по гео, схлопывая дубли пар.
   const selectablePairs = $derived([...new Set(filteredStriking.map(pairKey))]);
+  const selectedCount = $derived(selectablePairs.filter((key) => selected.has(key)).length);
   const allSelected = $derived(
-    selectablePairs.length > 0 && selectablePairs.every((k) => selected.has(k))
+    selectedCount > 0 && selectedCount === selectablePairs.length
   );
   function toggleAll() {
     selected = allSelected ? new Set() : new Set(selectablePairs);
@@ -362,7 +399,7 @@
     </div>
   </header>
 
-  {#if tab !== 'decay' && pf && pf.errors.length > 0}
+  {#if tab !== 'decay' && tab !== 'ai' && pf && pf.errors.length > 0}
     <div class="app-errors">
       <div class="app-errors-title">{t('Ошибки')}</div>
       <ul class="ml-4 list-disc">
@@ -379,7 +416,10 @@
     </div>
 
     <div class="min-w-0">
-      {#if tab === 'decay'}
+      {#if tab === 'ai'}
+        <AiPortfolio days={data.days} />
+
+      {:else if tab === 'decay'}
         {#if decayLoading}<p class="loading p-3">{t('Загрузка… (по два окна на сайт, поэтому чуть дольше)')}</p>{/if}
         {#if decayErr}<p class="text-err p-3">{tx(decayErr)}</p>{/if}
         {#if decay}
@@ -446,12 +486,12 @@
           <span>
             <span class="app-num font-semibold text-ink">{fmt(pf.strikingTotal)}</span> {t('striking-запросов (позиции 4–20)')}
             {#if pf.strikingTotal > pf.striking.length}<span class="text-ink-3"> · {t('топ {n}', { n: pf.striking.length })}</span>{/if}
-            {#if selectedCountries.size > 0}<span class="text-ink-3"> · {t('показано {n}', { n: fmt(filteredStriking.length) })}</span>{/if}
+            {#if selectedCountries.size > 0 || purchaseMode !== 'all'}<span class="text-ink-3"> · {t('показано {n}', { n: fmt(filteredStriking.length) })}</span>{/if}
           </span>
-          <button onclick={copyQueries} class="btn btn-ghost btn-sm" title={t('Скопировать уникальные запросы (с учётом фильтра стран)')}>
+          <button onclick={copyQueries} class="btn btn-ghost btn-sm" title={t('Скопировать уникальные запросы с учётом фильтров')}>
             {copied ? 'copied' : t('Скопировать запросы')}
           </button>
-          {#if availableCountries.length > 1}
+          {#if availableCountries.length > 1 || selectedCountries.size > 0}
             <span class="app-toolbar-divider" aria-hidden="true"></span>
             <div class="flex flex-wrap items-center gap-1">
               <span class="app-segmented-label pl-0">{t('Страны')}</span>
@@ -462,12 +502,25 @@
                   class="btn btn-sm uppercase {selectedCountries.has(c) ? 'bg-acc-t text-acc' : 'btn-sec'}"
                 >{c}</button>
               {/each}
-              {#if selectedCountries.size > 0}<button onclick={() => (selectedCountries = new Set())} class="btn btn-ghost btn-sm">clear</button>{/if}
+              {#if selectedCountries.size > 0}<button onclick={() => (selectedCountries = new Set())} class="btn btn-ghost btn-sm">{t('Сбросить')}</button>{/if}
             </div>
           {/if}
+          <div class="flex flex-wrap items-center gap-1">
+            <label for="striking-purchase" class="app-segmented-label pl-0">{t('Последняя покупка')}</label>
+            <select id="striking-purchase" class="input h-7 py-0 text-xs" bind:value={purchaseMode}>
+              <option value="all">{t('Все запросы')}</option>
+              <option value="7">{t('За 7 дней')}</option>
+              <option value="30">{t('За 30 дней')}</option>
+              <option value="before">{t('До даты включительно')}</option>
+              <option value="never">{t('Без покупок')}</option>
+            </select>
+            {#if purchaseMode === 'before'}
+              <input type="date" class="input app-num h-7 py-0 text-xs" aria-label={t('До даты включительно')} bind:value={purchaseDate} />
+            {/if}
+          </div>
         </div>
         {#if filteredStriking.length === 0}
-          <p class="loading p-3">{selectedCountries.size > 0 ? t('Для выбранных стран строк нет.') : t('На позициях 4–20 нет запросов с достаточными показами.')}</p>
+          <p class="loading p-3">{purchaseMode === 'before' && !purchaseDate ? t('Выберите дату последней покупки.') : purchaseMode !== 'all' ? t('По выбранным фильтрам запросов нет.') : selectedCountries.size > 0 ? t('Для выбранных стран строк нет.') : t('На позициях 4–20 нет запросов с достаточными показами.')}</p>
         {:else}
           <div class="overflow-x-auto">
             <table class="app-table">
@@ -692,9 +745,9 @@
         </div>
       {/if}
 
-      {#if tab === 'striking' && selected.size > 0}
+      {#if tab === 'striking' && selectedCount > 0}
         <div class="sticky bottom-3 z-20 m-3 flex flex-wrap items-center gap-3 rounded-sm border border-acc/30 bg-pane px-3 py-2 shadow-pop">
-          <span class="text-[12.5px]">{t('Выбрано пар:')} <b class="app-num">{selected.size}</b></span>
+          <span class="text-[12.5px]">{t('Выбрано пар:')} <b class="app-num">{selectedCount}</b></span>
           <span class="text-xs text-ink-3">{t('одним заданием; провайдер выбирается в окне покупки')}</span>
           <span class="flex-1"></span>
           <button class="btn btn-ghost" onclick={() => (selected = new Set())}>{t('Снять выделение')}</button>

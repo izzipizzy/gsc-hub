@@ -308,19 +308,21 @@ export class MagicLinksClient {
 
   /** Все задачи аккаунта, вместе со сводкой их заказов. */
   async listTasks(limit = 100): Promise<MagicLinksTask[]> {
-    const all: MagicLinksTask[] = [];
+    const all = new Map<string, MagicLinksTask>();
+    const visited = new Set<number>();
     let offset: number | null = 0;
     while (offset !== null) {
+      if (visited.has(offset)) throw new Error('FieldLink returned a repeated tasks offset');
+      visited.add(offset);
       const page: { tasks?: MagicLinksTask[]; nextOffset: number | null } = await this.request(
         'GET',
         '/tasks',
         { query: { offset, limit } }
       );
-      all.push(...(page.tasks ?? []));
-      offset = page.nextOffset;
-      if (all.length >= 1000) break; // страховка от бесконечной прокрутки
+      for (const task of page.tasks ?? []) all.set(task.id, task);
+      offset = page.nextOffset ?? null;
     }
-    return all;
+    return [...all.values()];
   }
 
   async listOrders(limit = 100): Promise<MagicLinksOrderSummary[]> {

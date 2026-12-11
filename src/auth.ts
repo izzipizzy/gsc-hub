@@ -5,6 +5,7 @@ import { db } from '$lib/server/db';
 import { upsertAccount } from '$lib/server/accounts';
 import { gscCacheInvalidate } from '$lib/server/gsc-cache';
 import { portfolio } from '$lib/server/portfolio';
+import { invalidateAi } from '$lib/server/portfolio-ai';
 import { als } from '$lib/server/request-context';
 import {
   getGoogleClientId, getGoogleClientSecret, ensureAuthSecret
@@ -68,6 +69,7 @@ export const { handle, signIn, signOut } = SvelteKitAuth(async () => {
         gscCacheInvalidate(`sites:${profile.sub}`);
         // …and its sites belong in the portfolio snapshot from the next pass on.
         portfolio.invalidate();
+        invalidateAi();
 
         // Возвращаем редирект-URL → Auth.js не создаёт сессию, кидает на /.
         return '/';
